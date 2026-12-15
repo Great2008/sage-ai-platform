@@ -1,4 +1,3 @@
-
 from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -10,6 +9,7 @@ class Settings(BaseSettings):
     DEBUG: bool = False
 
     DATABASE_URL: str | None = None
+    SUPABASE_URL: str | None = None
     GEMINI_API_KEY: str | None = None
 
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
