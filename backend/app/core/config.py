@@ -1,0 +1,25 @@
+
+from functools import lru_cache
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    APP_NAME: str = "SAGE AI Platform"
+    APP_VERSION: str = "1.0.0"
+    APP_ENV: str = "development"
+    DEBUG: bool = False
+
+    DATABASE_URL: str | None = None
+    GEMINI_API_KEY: str | None = None
+
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore"
+    )
+
+
+@lru_cache
+def get_settings():
+    return Settings()
