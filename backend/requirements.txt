@@ -7,3 +7,5 @@ pgvector
 google-genai
 python-multipart
 pypdf
+PyJWT[crypto]
+httpx
