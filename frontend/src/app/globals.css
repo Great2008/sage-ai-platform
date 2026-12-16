@@ -128,3 +128,305 @@ footer { padding:22px 0 5px; color:#aaa6b4; font-size:9px; }
   .stat { padding:12px; }
   .stat h2 { font-size:24px; }
 }
+
+
+/* =========================================
+   SAGE SHARED APPLICATION LAYOUT
+========================================= */
+
+.sage-app-shell {
+  min-height: 100vh;
+  background: #f8f7fb;
+}
+
+.sage-sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 50;
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  padding: 25px 18px;
+  background: #fff;
+  border-right: 1px solid #eeeaf3;
+  overflow-y: auto;
+}
+
+.sage-sidebar-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 55px;
+  margin-bottom: 35px;
+}
+
+.sage-sidebar-brand img {
+  max-width: 155px;
+  max-height: 48px;
+  object-fit: contain;
+}
+
+.sage-sidebar-brand button {
+  display: none;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.sage-sidebar-label,
+.sage-header-label {
+  color: #898394;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+
+.sage-sidebar-label {
+  margin: 0 12px 14px;
+}
+
+.sage-sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sage-sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 46px;
+  padding: 0 13px;
+  color: #666174;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 10px;
+  transition: background .2s, color .2s;
+}
+
+.sage-sidebar-link:hover,
+.sage-sidebar-link.active {
+  color: #4b267d;
+  background: #f1ebf8;
+}
+
+.sage-sidebar-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: auto;
+}
+
+.sage-sidebar-help {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 12px;
+  margin-bottom: 15px;
+  color: #4b267d;
+  background: #f5f0fa;
+  border-radius: 12px;
+}
+
+.sage-sidebar-help div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sage-sidebar-help strong {
+  font-size: 12px;
+}
+
+.sage-sidebar-help span {
+  color: #777080;
+  font-size: 10px;
+}
+
+.sage-sidebar-powered {
+  padding: 18px 5px 3px;
+  color: #9993a2;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .7px;
+  text-align: center;
+}
+
+.sage-app-main {
+  min-height: 100vh;
+  margin-left: 260px;
+}
+
+.sage-app-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 82px;
+  padding: 14px 35px;
+  background: rgba(255,255,255,.96);
+  border-bottom: 1px solid #eeeaf3;
+}
+
+.sage-header-left,
+.sage-header-actions {
+  display: flex;
+  align-items: center;
+}
+
+.sage-header-left {
+  gap: 15px;
+}
+
+.sage-header-left h1 {
+  margin: 4px 0 0;
+  color: #20202a;
+  font-size: 20px;
+  font-weight: 750;
+}
+
+.sage-header-actions {
+  gap: 19px;
+}
+
+.sage-menu-button,
+.sage-header-search,
+.sage-header-notifications {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  width: 39px;
+  height: 39px;
+  color: #625d6d;
+  background: #f8f7fa;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.sage-menu-button {
+  display: none;
+}
+
+.sage-header-notifications span {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  background: #28a85a;
+  border: 1px solid white;
+  border-radius: 50%;
+}
+
+.sage-header-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  color: #625d6d;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.sage-avatar {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  color: white;
+  background: #4b267d;
+  border-radius: 50%;
+  font-weight: 700;
+}
+
+.sage-profile-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+}
+
+.sage-profile-info strong {
+  color: #282431;
+  font-size: 12px;
+}
+
+.sage-profile-info small {
+  color: #898394;
+  font-size: 10px;
+}
+
+.sage-app-content {
+  width: 100%;
+  max-width: 1500px;
+  padding: 30px 35px;
+  margin: 0 auto;
+}
+
+.sage-sidebar-overlay {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .sage-sidebar {
+    transform: translateX(-100%);
+    transition: transform .25s ease;
+  }
+
+  .sage-sidebar.sage-sidebar-open {
+    transform: translateX(0);
+  }
+
+  .sage-sidebar-brand button,
+  .sage-menu-button {
+    display: flex;
+  }
+
+  .sage-sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: rgba(20, 15, 30, .4);
+    border: 0;
+  }
+
+  .sage-app-main {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .sage-app-header {
+    min-height: 70px;
+    padding: 12px 16px;
+  }
+
+  .sage-header-actions {
+    gap: 9px;
+  }
+
+  .sage-header-search {
+    display: none;
+  }
+
+  .sage-profile-info,
+  .sage-header-profile > svg {
+    display: none;
+  }
+
+  .sage-app-content {
+    padding: 22px 16px;
+  }
+
+  .sage-header-left h1 {
+    font-size: 17px;
+  }
+}
