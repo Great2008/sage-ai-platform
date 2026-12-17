@@ -1,14 +1,18 @@
-
 import os
 import sys
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-sys.path.insert(0, "/content/sage/backend")
+# Resolve the backend package relative to this file instead of relying on the
+# old, machine-specific Google Colab path.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+BACKEND_PATH = REPOSITORY_ROOT / "backend"
+sys.path.insert(0, str(BACKEND_PATH))
 
-from app.core.database import Base
-from app.models import (
+from app.core.database import Base  # noqa: E402
+from app.models import (  # noqa: E402,F401
     Institution,
     User,
     StudentProfile,
@@ -21,7 +25,16 @@ config = context.config
 database_url = os.environ.get("DATABASE_URL")
 
 if not database_url:
-    raise RuntimeError("DATABASE_URL secret not found.")
+    raise RuntimeError(
+        "DATABASE_URL secret not found. This variable is reserved for "
+        "approved Alembic migration runs."
+    )
+
+# SQLAlchemy's psycopg v3 dialect is explicit to match backend/requirements.txt.
+if database_url.startswith("postgres://"):
+    database_url = "postgresql+psycopg://" + database_url[len("postgres://"):]
+elif database_url.startswith("postgresql://"):
+    database_url = "postgresql+psycopg://" + database_url[len("postgresql://"):]
 
 config.set_main_option(
     "sqlalchemy.url",
