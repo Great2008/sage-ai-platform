@@ -70,11 +70,7 @@ def get_authenticated_db(
     claims: dict = Depends(get_current_claims),
     db: Session = Depends(get_db),
 ) -> Session:
-    """Bind the verified Supabase identity to this transaction for RLS.
-
-    The setting is transaction-local, so it is cleared automatically when the
-    request transaction ends and cannot leak through a pooled connection.
-    """
+    """Bind the verified Supabase identity to this transaction for RLS."""
     try:
         auth_user_id = str(UUID(str(claims["sub"])))
     except (KeyError, ValueError, TypeError) as exc:
@@ -87,4 +83,5 @@ def get_authenticated_db(
         text("SELECT set_config('sage.auth_user_id', :auth_user_id, true)"),
         {"auth_user_id": auth_user_id},
     )
+    db.info["sage_claims"] = claims
     return db
