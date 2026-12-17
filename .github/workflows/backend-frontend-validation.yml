@@ -1,12 +1,6 @@
 name: SAGE code validation
 
 on:
-  push:
-    branches: [security/student-profile-rls-foundation]
-    paths:
-      - "backend/**"
-      - "frontend/**"
-      - ".github/workflows/backend-frontend-validation.yml"
   pull_request:
     branches: [main]
     paths:
@@ -16,6 +10,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: sage-code-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend-static-check:
