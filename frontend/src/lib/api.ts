@@ -1,3 +1,5 @@
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_SAGE_API_URL || "https://sage-ai-api-two.vercel.app"
 ).replace(/\/$/, "");
@@ -34,7 +36,8 @@ export async function sageApiFetch<T>(
   if (requestOptions.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+  const token = accessToken ?? (await getSupabaseBrowserClient().auth.getSession()).data.session?.access_token;
+  if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const response = await fetch(
     `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`,
