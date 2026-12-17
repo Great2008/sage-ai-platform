@@ -15,14 +15,14 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # A NOLOGIN group role. Create a separate LOGIN role in Supabase and grant
-    # it membership in sage_app; never use the postgres/service role at runtime.
+    # NOLOGIN group role. Create a separate LOGIN role in Supabase and grant
+    # it membership in sage_app. Never use postgres/service_role at runtime.
     op.execute("""
     DO $$
     BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sage_app') THEN
-            CREATE ROLE sage_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
-                NOINHERIT NOREPLICATION NOBYPASSRLS;
+            CREATE ROLE sage_app NOLOGIN INHERIT NOSUPERUSER NOCREATEDB
+                NOCREATEROLE NOREPLICATION NOBYPASSRLS;
         END IF;
     END
     $$;
@@ -37,8 +37,8 @@ def upgrade() -> None:
         GRANT SELECT, INSERT, UPDATE ON learning_progress TO sage_app;
     """)
 
-    # RLS is enabled (not forced) so database owners can perform controlled
-    # migrations. The application role is explicitly NOBYPASSRLS.
+    # RLS is enabled (not forced) so the migration owner can perform
+    # controlled schema changes. sage_app itself is explicitly NOBYPASSRLS.
     for table in ("institutions", "users", "student_profiles", "learning_progress"):
         op.execute(f'ALTER TABLE {table} ENABLE ROW LEVEL SECURITY')
 
@@ -96,8 +96,7 @@ def upgrade() -> None:
     CREATE POLICY sage_learning_progress_select_own ON learning_progress
       FOR SELECT TO sage_app
       USING (student_id IN (
-        SELECT sp.id
-        FROM student_profiles sp
+        SELECT sp.id FROM student_profiles sp
         JOIN users u ON u.id = sp.user_id
         WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
       ));
@@ -105,8 +104,7 @@ def upgrade() -> None:
     CREATE POLICY sage_learning_progress_insert_own ON learning_progress
       FOR INSERT TO sage_app
       WITH CHECK (student_id IN (
-        SELECT sp.id
-        FROM student_profiles sp
+        SELECT sp.id FROM student_profiles sp
         JOIN users u ON u.id = sp.user_id
         WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
       ));
@@ -114,14 +112,12 @@ def upgrade() -> None:
     CREATE POLICY sage_learning_progress_update_own ON learning_progress
       FOR UPDATE TO sage_app
       USING (student_id IN (
-        SELECT sp.id
-        FROM student_profiles sp
+        SELECT sp.id FROM student_profiles sp
         JOIN users u ON u.id = sp.user_id
         WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
       ))
       WITH CHECK (student_id IN (
-        SELECT sp.id
-        FROM student_profiles sp
+        SELECT sp.id FROM student_profiles sp
         JOIN users u ON u.id = sp.user_id
         WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
       ));
