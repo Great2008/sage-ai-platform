@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     DEBUG: bool = False
 
     # Comma-separated browser origins allowed to call this API.
-    FRONTEND_ORIGINS: str = "http://localhost:3000"
+    FRONTEND_ORIGINS: str = "http://localhost:3000,https://sage-ai-platform-aakor-okara-greatnames-projects.vercel.app,https://sage-ai-platform-git-main-aakor-okara-greatnames-projects.vercel.app"
 
     DATABASE_URL: str | None = None
     SUPABASE_URL: str | None = None
