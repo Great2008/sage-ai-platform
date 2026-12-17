@@ -1,4 +1,5 @@
 from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,7 +28,7 @@ class StudentProfileInput(BaseModel):
 
 
 def _get_or_create_student_user(db: Session, claims: dict) -> User:
-    auth_user_id = claims["sub"]
+    auth_user_id = UUID(str(claims["sub"]))
     user = db.query(User).filter(User.auth_user_id == auth_user_id).one_or_none()
 
     if user:
@@ -91,8 +92,9 @@ def get_my_student_profile(
         .filter(StudentProfile.user_id == user.id)
         .one_or_none()
     )
+    response = _profile_response(profile) if profile else None
     db.commit()
-    return {"profile": _profile_response(profile) if profile else None}
+    return {"profile": response}
 
 
 @router.put("/me")
