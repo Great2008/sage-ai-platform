@@ -8,7 +8,7 @@ from jwt.exceptions import PyJWKClientError, PyJWTError
 
 from app.core.config import get_settings
 
-bearer_scheme = HTTPBearer(auto_error=True)
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 @lru_cache(maxsize=1)
@@ -34,7 +34,7 @@ def verify_supabase_token(token: str) -> dict:
 
     try:
         signing_key = get_jwks_client().get_signing_key_from_jwt(token)
-        claims = jwt.decode(
+        return jwt.decode(
             token,
             signing_key.key,
             algorithms=["ES256"],
@@ -42,7 +42,6 @@ def verify_supabase_token(token: str) -> dict:
             issuer=issuer,
             options={"require": ["exp", "iat", "sub"]},
         )
-        return claims
     except (PyJWTError, PyJWKClientError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -52,6 +51,12 @@ def verify_supabase_token(token: str) -> dict:
 
 
 def get_current_claims(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict:
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication credentials are required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return verify_supabase_token(credentials.credentials)
