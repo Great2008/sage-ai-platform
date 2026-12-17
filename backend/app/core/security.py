@@ -4,7 +4,7 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
-from jwt.exceptions import PyJWTError
+from jwt.exceptions import PyJWKClientError, PyJWTError
 
 from app.core.config import get_settings
 
@@ -19,13 +19,16 @@ def get_jwks_client() -> PyJWKClient:
 
     supabase_url = settings.SUPABASE_URL.rstrip("/")
     jwks_url = f"{supabase_url}/auth/v1/.well-known/jwks.json"
-    return PyJWKClient(jwks_url)
+    return PyJWKClient(jwks_url, cache_keys=True)
 
 
 def verify_supabase_token(token: str) -> dict:
     settings = get_settings()
     if not settings.SUPABASE_URL:
-        raise RuntimeError("SUPABASE_URL has not been configured.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is not configured on this server.",
+        )
 
     issuer = f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1"
 
@@ -40,7 +43,7 @@ def verify_supabase_token(token: str) -> dict:
             options={"require": ["exp", "iat", "sub"]},
         )
         return claims
-    except PyJWTError as exc:
+    except (PyJWTError, PyJWKClientError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token.",
