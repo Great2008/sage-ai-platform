@@ -86,3 +86,38 @@ export function getSageHealth() {
 export function getSageReadiness() {
   return sageApiFetch<SageReadiness>("/health/ready");
 }
+
+
+export type TutorHistoryMessage = {
+  role: "user" | "model";
+  content: string;
+};
+
+export type TutorChatResponse = {
+  reply: string;
+  subject: string;
+  authenticated: boolean;
+  learner_id: string;
+};
+
+export function sendTutorMessage(input: {
+  message: string;
+  subject: string;
+  history: TutorHistoryMessage[];
+}) {
+  return sageApiFetch<TutorChatResponse>("/api/v1/tutor/chat", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export type AuthenticatedProfile = {
+  id: string;
+  email: string | null;
+  role: string | null;
+  authenticated: boolean;
+};
+
+export function getAuthenticatedProfile() {
+  return sageApiFetch<AuthenticatedProfile>("/api/v1/auth/me");
+}
