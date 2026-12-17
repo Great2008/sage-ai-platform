@@ -183,7 +183,7 @@ jobs:
               NULL;
             END;
           END
-          $$;
+          $body$;
           ROLLBACK;
 
           -- Transaction-local identity must not survive into the next transaction.
