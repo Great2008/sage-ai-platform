@@ -6,7 +6,10 @@ on:
     paths:
       - "alembic/**"
       - "backend/app/models/**"
+      - "backend/app/api/v1/endpoints/student_profile.py"
+      - "backend/app/core/security.py"
       - "docs/RLS_INTEGRATION_TEST_PLAN.md"
+      - "docs/PRODUCTION_RLS_SECURITY_REVIEW.md"
       - ".github/workflows/rls-disposable-test.yml"
   workflow_dispatch:
 
