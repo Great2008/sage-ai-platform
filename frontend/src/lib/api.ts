@@ -1,0 +1,85 @@
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_SAGE_API_URL || "https://sage-ai-api-two.vercel.app"
+).replace(/\/$/, "");
+
+export type ApiRequestOptions = Omit<RequestInit, "headers"> & {
+  accessToken?: string;
+  headers?: HeadersInit;
+};
+
+export class SageApiError extends Error {
+  status: number;
+  detail: unknown;
+
+  constructor(message: string, status: number, detail?: unknown) {
+    super(message);
+    this.name = "SageApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+/**
+ * Shared browser/server API client for the SAGE backend.
+ * Pass a Supabase access token when calling protected endpoints.
+ */
+export async function sageApiFetch<T>(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<T> {
+  const { accessToken, headers: suppliedHeaders, ...requestOptions } = options;
+  const headers = new Headers(suppliedHeaders);
+
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  if (requestOptions.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+
+  const response = await fetch(
+    `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`,
+    { ...requestOptions, headers, cache: "no-store" },
+  );
+
+  const contentType = response.headers.get("content-type") || "";
+  const payload = contentType.includes("application/json")
+    ? await response.json()
+    : await response.text();
+
+  if (!response.ok) {
+    const detail =
+      payload && typeof payload === "object" && "detail" in payload
+        ? (payload as { detail: unknown }).detail
+        : payload;
+    const message =
+      typeof detail === "string"
+        ? detail
+        : `SAGE API request failed (${response.status}).`;
+    throw new SageApiError(message, response.status, detail);
+  }
+
+  return payload as T;
+}
+
+export type SageHealth = {
+  status: string;
+  application: string;
+  version: string;
+};
+
+export type SageReadiness = {
+  status: string;
+  checks: {
+    supabase_auth_configured: boolean;
+    database_configured: boolean;
+    gemini_configured: boolean;
+  };
+};
+
+export function getSageHealth() {
+  return sageApiFetch<SageHealth>("/health");
+}
+
+export function getSageReadiness() {
+  return sageApiFetch<SageReadiness>("/health/ready");
+}
