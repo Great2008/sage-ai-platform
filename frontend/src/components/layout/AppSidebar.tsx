@@ -1,0 +1,88 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  LayoutDashboard, BookOpen, Brain, ClipboardList,
+  ChartNoAxesCombined, CalendarDays, Settings,
+  Bell, X, GraduationCap
+} from "lucide-react";
+
+const navigation = [
+  { label: "Dashboard", href: "/", Icon: LayoutDashboard },
+  { label: "My Learning", href: "/learning", Icon: BookOpen },
+  { label: "AI Tutor", href: "/tutor", Icon: Brain },
+  { label: "Assessments", href: "/assessments", Icon: ClipboardList },
+  { label: "My Progress", href: "/progress", Icon: ChartNoAxesCombined },
+  { label: "Study Planner", href: "/planner", Icon: CalendarDays },
+];
+
+export default function AppSidebar({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const pathname = usePathname();
+
+  return (
+    <>
+      {open && (
+        <button className="sage-sidebar-overlay"
+          onClick={onClose} aria-label="Close navigation" />
+      )}
+
+      <aside className={`sage-sidebar ${open ? "sage-sidebar-open" : ""}`}>
+        <div className="sage-sidebar-brand">
+          <img src="/sage-logo.png" alt="SAGE" />
+          <button onClick={onClose} aria-label="Close menu">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="sage-sidebar-label">LEARNING SPACE</div>
+
+        <nav className="sage-sidebar-nav">
+          {navigation.map(({ label, href, Icon }) => {
+            const active = href === "/"
+              ? pathname === "/"
+              : pathname.startsWith(href);
+
+            return (
+              <Link key={href} href={href} onClick={onClose}
+                className={`sage-sidebar-link ${active ? "active" : ""}`}>
+                <Icon size={19} />
+                <span>{label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="sage-sidebar-bottom">
+          <div className="sage-sidebar-help">
+            <GraduationCap size={22} />
+            <div>
+              <strong>Keep learning!</strong>
+              <span>Your next achievement awaits.</span>
+            </div>
+          </div>
+
+          <Link href="/notifications" onClick={onClose}
+            className={`sage-sidebar-link ${pathname.startsWith("/notifications") ? "active" : ""}`}>
+            <Bell size={19} /><span>Notifications</span>
+          </Link>
+
+          <Link href="/settings" onClick={onClose}
+            className={`sage-sidebar-link ${pathname.startsWith("/settings") ? "active" : ""}`}>
+            <Settings size={19} /><span>Settings</span>
+          </Link>
+
+          <div className="sage-sidebar-powered">
+            POWERED BY READS TECHNOLOGIES
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}
