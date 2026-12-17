@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { getAuthenticatedProfile, type AuthenticatedProfile } from "@/lib/api";
 import AppShell from "@/components/layout/AppShell";
 import {
   UserRound, ShieldCheck, Bell, BookOpen, Eye, LockKeyhole,
@@ -9,6 +12,84 @@ import {
 } from "lucide-react";
 
 type Section = "profile" | "preferences" | "notifications" | "security" | "accessibility";
+
+
+
+function AccountIdentity() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [userId, setUserId] = useState("");
+  const [profile, setProfile] = useState<AuthenticatedProfile | null>(null);
+  const [sessionState, setSessionState] = useState<"checking" | "signed-in" | "signed-out">("checking");
+  const [apiState, setApiState] = useState<"checking" | "verified" | "failed">("checking");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const supabase = getSupabaseBrowserClient();
+    supabase.auth.getUser().then(async ({ data, error }) => {
+      if (!active) return;
+      if (error || !data.user) {
+        setSessionState("signed-out");
+        setApiState("failed");
+        return;
+      }
+      setEmail(data.user.email ?? "");
+      setUserId(data.user.id);
+      setSessionState("signed-in");
+      try {
+        const verified = await getAuthenticatedProfile();
+        if (!active) return;
+        setProfile(verified);
+        setApiState(verified.authenticated && verified.id === data.user.id ? "verified" : "failed");
+      } catch {
+        if (active) setApiState("failed");
+      }
+    }).catch(() => {
+      if (active) {
+        setSessionState("signed-out");
+        setApiState("failed");
+      }
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function signOut() {
+    setBusy(true);
+    const { error } = await getSupabaseBrowserClient().auth.signOut();
+    setBusy(false);
+    if (!error) router.replace("/login");
+  }
+
+  const statusColor = (ok: boolean) => ({ color: ok ? "#16834a" : "#a36b14" });
+  return (
+    <section className="settings-main" style={{ marginBottom: 20 }}>
+      <div className="settings-section-head">
+        <div><h3>Live account status</h3><p>Your current Supabase session and SAGE API identity.</p></div>
+        <span className="settings-section-icon"><ShieldCheck size={20}/></span>
+      </div>
+      <div className="settings-security-card">
+        <div className="settings-security-icon"><UserRound size={22}/></div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <strong>{email || (sessionState === "checking" ? "Checking account…" : "No active sign-in")}</strong>
+          <p>{sessionState === "signed-in" ? "Supabase session is active on this device." : sessionState === "signed-out" ? "Sign in to use protected SAGE features." : "Checking your saved session."}</p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 10, fontSize: 12 }}>
+            <span style={statusColor(sessionState === "signed-in")}><Check size={13} style={{ display: "inline", verticalAlign: "middle" }}/> Supabase: {sessionState === "signed-in" ? "Signed in" : sessionState === "signed-out" ? "Signed out" : "Checking"}</span>
+            <span style={statusColor(apiState === "verified")}><Check size={13} style={{ display: "inline", verticalAlign: "middle" }}/> SAGE API: {apiState === "verified" ? "Identity verified" : apiState === "failed" ? "Not verified" : "Checking"}</span>
+          </div>
+          {userId && <p style={{ marginTop: 8, overflowWrap: "anywhere" }}>User ID: {userId}</p>}
+          {profile?.role && <p>Account role: {profile.role}</p>}
+          {apiState === "failed" && sessionState === "signed-in" && <p role="status">Your frontend session is active, but the backend identity check did not complete. Check the API deployment and authentication configuration.</p>}
+        </div>
+      </div>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>
+        {sessionState === "signed-in"
+          ? <button type="button" className="settings-outline" onClick={signOut} disabled={busy}>{busy ? "Signing out…" : "Sign out"}</button>
+          : <button type="button" className="settings-save" onClick={() => router.push("/login")}>Go to sign in</button>}
+      </div>
+    </section>
+  );
+}
 
 export default function SettingsPage() {
   const [section, setSection] = useState<Section>("profile");
@@ -41,11 +122,12 @@ export default function SettingsPage() {
   return (
     <AppShell title="Profile & Settings">
       <div className="settings-page">
-        <div className="settings-preview"><span>PREVIEW EXPERIENCE</span> Changes on this page are temporary in this preview and are not yet saved to an account.</div>
+        <div className="settings-preview"><span>ACCOUNT CONNECTED</span> Your live sign-in and backend identity status are shown below. Other profile preferences remain preview-only until profile storage is implemented.</div>
         <div className="settings-intro">
           <div><span className="settings-kicker">YOUR ACCOUNT</span><h2>Profile & Settings</h2><p>Manage your personal details and shape the way you learn with SAGE.</p></div>
-          <div className="settings-profile-chip"><div className="settings-avatar">AM</div><div><strong>Alex Morgan</strong><span>Independent learner</span></div></div>
+          <div className="settings-profile-chip"><div className="settings-avatar">S</div><div><strong>Account overview</strong><span>Live account information below</span></div></div>
         </div>
+        <AccountIdentity />
         <div className="settings-layout">
           <aside className="settings-nav">
             <span className="settings-nav-label">ACCOUNT SETTINGS</span>
