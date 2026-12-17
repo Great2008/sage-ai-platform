@@ -1681,3 +1681,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 @media(max-width:950px) { .settings-layout { grid-template-columns:230px minmax(0,1fr); gap:12px; } .settings-main { padding:18px; } }
 @media(max-width:720px) { .settings-intro { align-items:flex-start; flex-direction:column; } .settings-layout { grid-template-columns:1fr; } .settings-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; } .settings-nav-label,.settings-help { grid-column:1/-1; } .settings-nav > button { padding:9px 7px; } .settings-nav-copy small { display:none; } .settings-main { padding:17px; } }
 @media(max-width:480px) { .settings-preview { align-items:flex-start; flex-direction:column; gap:4px; } .settings-form-grid { grid-template-columns:1fr; } .settings-form-grid .wide { grid-column:auto; } .settings-nav { grid-template-columns:1fr; } .settings-nav-copy small { display:block; } .settings-profile-chip { width:100%; } .settings-footer { flex-direction:column; } .settings-savebar { align-items:flex-start; flex-direction:column; } .settings-save { width:100%; } }
+
+/* Student Learning Profile */
+.student-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 21px 18px;
+}
+@media (max-width: 640px) {
+  .student-profile-grid { grid-template-columns: minmax(0, 1fr); }
+  .student-profile-grid label { grid-column: 1 / -1; }
+}
