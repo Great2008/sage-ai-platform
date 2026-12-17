@@ -1,6 +1,7 @@
-
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -14,36 +15,72 @@ engine = None
 SessionLocal = None
 
 
-def initialize_database():
-    global engine, SessionLocal
-
-    if not settings.DATABASE_URL:
+def _application_database_url() -> str:
+    """Return only the least-privilege application connection string."""
+    if not settings.SAGE_APP_DATABASE_URL:
         raise RuntimeError(
-            "DATABASE_URL has not been configured."
+            "SAGE_APP_DATABASE_URL has not been configured. "
+            "The migration DATABASE_URL must not be used by the application."
         )
 
-    engine = create_engine(
-        settings.DATABASE_URL,
-        pool_pre_ping=True
-    )
+    url = settings.SAGE_APP_DATABASE_URL
+    # psycopg v3 is installed by backend/requirements.txt.
+    if url.startswith("postgres://"):
+        url = "postgresql+psycopg://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
 
+
+def initialize_database():
+    """Initialise the app-role connection pool; does not modify the schema."""
+    global engine, SessionLocal
+
+    if engine is not None:
+        return engine
+
+    engine = create_engine(
+        _application_database_url(),
+        pool_pre_ping=True,
+        pool_recycle=300,
+    )
     SessionLocal = sessionmaker(
         bind=engine,
         autoflush=False,
-        autocommit=False
+        autocommit=False,
+        expire_on_commit=False,
     )
-
     return engine
+
+
+def check_database_connection() -> bool:
+    """Check connectivity without exposing connection details to API clients."""
+    if engine is None:
+        return False
+
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return True
+    except SQLAlchemyError:
+        return False
+
+
+def close_database():
+    global engine, SessionLocal
+
+    if engine is not None:
+        engine.dispose()
+
+    engine = None
+    SessionLocal = None
 
 
 def get_db():
     if SessionLocal is None:
-        raise RuntimeError(
-            "Database has not been initialized."
-        )
+        raise RuntimeError("Application database has not been initialized.")
 
     db = SessionLocal()
-
     try:
         yield db
     finally:
