@@ -1,13 +1,13 @@
 # SAGE row-level security integration test plan
 
-Run this only against a disposable Supabase branch or test database after the RLS migration and the restricted login role have been provisioned. Do not run it against production learner data.
+The repository's GitHub Actions workflow runs the migration and integration checks against a fresh disposable PostgreSQL 16 service. This does not require a paid Supabase branch and never connects to the production Supabase project. For a hosted Supabase verification, use a separate disposable project/database only; do not run these checks against production learner data.
 
-The test creates two synthetic learners, verifies that learner A can read their own profile, verifies learner B cannot see learner A's profile, and verifies learner B cannot create a profile attached to learner A's user row. The transaction is rolled back at the end.
+The automated test creates synthetic learner data and verifies own-profile access, cross-learner profile and learning-progress isolation, cross-learner update and insert denial, prevention of application-role privilege escalation, and transaction-local identity reset after rollback. All synthetic data is rolled back.
 
 Requirements:
 - The reviewed RLS migration has been applied to the disposable database.
 - `sage_app_login` exists, is a member of `sage_app`, and is not a superuser or RLS-bypass role.
-- The SQL editor connection has permission to `SET ROLE sage_app_login`.
+- The test connection can assume the restricted `sage_app_login` role. The workflow uses a disposable PostgreSQL service and creates this role only inside that temporary database.
 
 ```sql
 BEGIN;
