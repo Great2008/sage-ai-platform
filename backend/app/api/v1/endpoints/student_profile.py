@@ -43,7 +43,7 @@ def _get_or_create_student_user(db: Session, claims: dict) -> User:
     if not email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="A verified email address is required to create a learner profile.",
+            detail="An email address is required to create a learner profile.",
         )
 
     metadata = claims.get("user_metadata") or {}
@@ -86,15 +86,22 @@ def get_my_student_profile(
     db: Session = Depends(get_authenticated_db),
 ):
     """Return the signed-in learner's profile, or null if not created yet."""
-    user = _get_or_create_student_user(db, db.info["sage_claims"])
+    claims = db.info["sage_claims"]
+    auth_user_id = UUID(str(claims["sub"]))
+    user = db.query(User).filter(User.auth_user_id == auth_user_id).one_or_none()
+    if user is None:
+        return {"profile": None}
+    if user.role != "student" or user.institution_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is not configured as an independent learner.",
+        )
     profile = (
         db.query(StudentProfile)
         .filter(StudentProfile.user_id == user.id)
         .one_or_none()
     )
-    response = _profile_response(profile) if profile else None
-    db.commit()
-    return {"profile": response}
+    return {"profile": _profile_response(profile) if profile else None}
 
 
 @router.put("/me")
