@@ -27,7 +27,7 @@ def upgrade() -> None:
     END
     $$;
     """)
-    op.execute("ALTER ROLE sage_app NOSUPERUSER NOBYPASSRLS")
+    op.execute("ALTER ROLE sage_app INHERIT NOSUPERUSER NOBYPASSRLS")
     op.execute("GRANT USAGE ON SCHEMA public TO sage_app")
     op.execute("""
         GRANT SELECT ON institutions TO sage_app;
