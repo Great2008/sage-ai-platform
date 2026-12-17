@@ -12,10 +12,13 @@ class Settings(BaseSettings):
     # Comma-separated browser origins allowed to call this API.
     FRONTEND_ORIGINS: str = "http://localhost:3000,https://sage-ai-platform-aakor-okara-greatnames-projects.vercel.app,https://sage-ai-platform-git-main-aakor-okara-greatnames-projects.vercel.app"
 
+    # DATABASE_URL is reserved for Alembic/migration administration.
+    # FastAPI must use the separately provisioned least-privilege role.
     DATABASE_URL: str | None = None
+    SAGE_APP_DATABASE_URL: str | None = None
+
     SUPABASE_URL: str | None = None
     GEMINI_API_KEY: str | None = None
-
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     model_config = SettingsConfigDict(
