@@ -71,11 +71,25 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           DO $$
           BEGIN
-            IF (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'sage_app') THEN
-              RAISE EXCEPTION 'sage_app must not be superuser or bypass RLS';
+            IF (SELECT rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole
+                       OR rolreplication OR rolbypassrls
+                FROM pg_roles WHERE rolname = 'sage_app') THEN
+              RAISE EXCEPTION 'sage_app must be NOLOGIN and have no elevated role attributes';
             END IF;
-            IF (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'sage_app_login') THEN
-              RAISE EXCEPTION 'sage_app_login must not be superuser or bypass RLS';
+            IF (SELECT NOT rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole
+                       OR rolreplication OR rolbypassrls
+                FROM pg_roles WHERE rolname = 'sage_app_login') THEN
+              RAISE EXCEPTION 'sage_app_login must be LOGIN without elevated role attributes';
+            END IF;
+            IF EXISTS (
+              SELECT 1
+              FROM pg_class c
+              JOIN pg_roles r ON r.oid = c.relowner
+              WHERE c.relnamespace = 'public'::regnamespace
+                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress')
+                AND r.rolname IN ('sage_app', 'sage_app_login')
+            ) THEN
+              RAISE EXCEPTION 'application roles must not own protected tables';
             END IF;
           END
           $$;
