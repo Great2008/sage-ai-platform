@@ -61,7 +61,7 @@ jobs:
       - name: Create restricted login role for integration test
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE sage_app_login LOGIN NOINHERIT;
+          CREATE ROLE sage_app_login LOGIN INHERIT;
           GRANT sage_app TO sage_app_login;
           SQL
 
