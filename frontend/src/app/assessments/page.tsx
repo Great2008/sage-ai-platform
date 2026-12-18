@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import AppShell from "@/components/layout/AppShell";
+import { generateLearningAssessment, submitLearningAssessment, type GeneratedAssessment, type AssessmentSubmissionResult } from "@/lib/api";
 import {
   ClipboardCheck, Clock3, BookOpen, Search, Filter, Sparkles,
   ArrowRight, ArrowLeft, CheckCircle2, CircleHelp, Trophy,
@@ -91,6 +92,126 @@ const assessments: Assessment[] = [
 ];
 
 const filters = ["All", "Foundational", "Intermediate", "Advanced"];
+
+
+function LiveAssessmentBuilder() {
+  const [subject, setSubject] = useState("");
+  const [topic, setTopic] = useState("");
+  const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard" | "mixed">("medium");
+  const [assessment, setAssessment] = useState<GeneratedAssessment | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [result, setResult] = useState<AssessmentSubmissionResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function createAssessment() {
+    setLoading(true);
+    setError("");
+    setResult(null);
+    setAssessment(null);
+    setAnswers({});
+    try {
+      const response = await generateLearningAssessment({
+        subject: subject.trim(), topic: topic.trim(), difficulty, number_of_questions: 5,
+      });
+      setAssessment(response.assessment);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create your assessment.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitAssessment() {
+    if (!assessment) return;
+    setLoading(true);
+    setError("");
+    try {
+      const response = await submitLearningAssessment({
+        assessmentId: assessment.id, answers,
+      });
+      setResult(response.result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not submit your assessment.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const panelStyle = { background: "#fff", border: "1px solid #e8e2ef", borderRadius: 18, padding: 24, marginBottom: 28 } as const;
+  const fieldStyle = { padding: "12px 14px", border: "1px solid #d9d2e2", borderRadius: 10, width: "100%", minWidth: 0, background: "#fff" } as const;
+
+  return (
+    <section style={panelStyle} aria-label="Create a personalised assessment">
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+        <Sparkles size={19} color="#4B267D" />
+        <span style={{ color: "#4B267D", fontSize: 12, fontWeight: 800, letterSpacing: ".08em" }}>PERSONALISED AI ASSESSMENT</span>
+      </div>
+      <h2 style={{ margin: "0 0 8px", fontSize: 24, color: "#282230" }}>Test your understanding</h2>
+      <p style={{ margin: "0 0 18px", color: "#6b6472" }}>Choose a subject and topic. SAGE will create questions suited to your learning level and save your attempt.</p>
+      {!assessment && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+          <label style={{ display: "grid", gap: 6, fontSize: 13, fontWeight: 600 }}>Subject
+            <input style={fieldStyle} value={subject} onChange={e => setSubject(e.target.value)} placeholder="e.g. Biology" maxLength={150} />
+          </label>
+          <label style={{ display: "grid", gap: 6, fontSize: 13, fontWeight: 600 }}>Topic
+            <input style={fieldStyle} value={topic} onChange={e => setTopic(e.target.value)} placeholder="e.g. Photosynthesis" maxLength={250} />
+          </label>
+          <label style={{ display: "grid", gap: 6, fontSize: 13, fontWeight: 600 }}>Difficulty
+            <select style={fieldStyle} value={difficulty} onChange={e => setDifficulty(e.target.value as typeof difficulty)}>
+              <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="mixed">Mixed</option>
+            </select>
+          </label>
+          <div style={{ display: "flex", alignItems: "end" }}>
+            <button type="button" className="assessment-next" disabled={loading || !subject.trim() || !topic.trim()} onClick={createAssessment}>
+              {loading ? "Creating..." : "Create assessment"} <ArrowRight size={15} />
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <p role="alert" style={{ color: "#b42318", marginTop: 12 }}>{error}</p>}
+      {assessment && !result && (
+        <div style={{ display: "grid", gap: 16, marginTop: 18 }}>
+          <div style={{ color: "#6b6472", fontSize: 13 }}>{assessment.subject} · {assessment.topic} · {assessment.total_questions} questions</div>
+          {assessment.questions.map((question, index) => (
+            <article key={question.id} style={{ borderTop: "1px solid #eee9f2", paddingTop: 14 }}>
+              <h3 style={{ fontSize: 16, margin: "0 0 12px" }}>{index + 1}. {question.question}</h3>
+              <div style={{ display: "grid", gap: 8 }}>
+                {Object.entries(question.options).map(([letter, option]) => (
+                  <label key={letter} style={{ display: "flex", gap: 10, alignItems: "center", padding: 10, border: "1px solid #e8e2ef", borderRadius: 10, cursor: "pointer" }}>
+                    <input type="radio" name={question.id} value={letter} checked={answers[question.id] === letter} onChange={() => setAnswers(current => ({ ...current, [question.id]: letter }))} />
+                    <span><strong>{letter}.</strong> {option}</span>
+                  </label>
+                ))}
+              </div>
+            </article>
+          ))}
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button type="button" className="assessment-submit" disabled={loading || Object.keys(answers).length !== assessment.questions.length} onClick={submitAssessment}>{loading ? "Submitting..." : "Submit answers"} <CheckCircle2 size={16} /></button>
+            <button type="button" className="assessment-previous" disabled={loading} onClick={() => { setAssessment(null); setAnswers({}); setError(""); }}>Start over</button>
+          </div>
+        </div>
+      )}
+      {result && (
+        <div style={{ marginTop: 18 }}>
+          <h3 style={{ fontSize: 22, marginBottom: 4 }}>You scored {result.score}%</h3>
+          <p style={{ color: "#6b6472" }}>{result.correct_answers} of {result.total_questions} correct. Your answers and feedback have been saved.</p>
+          <div style={{ display: "grid", gap: 12 }}>
+            {result.results.map((item, index) => (
+              <article key={item.question_id} style={{ borderTop: "1px solid #eee9f2", paddingTop: 12 }}>
+                <strong style={{ color: item.is_correct ? "#16834b" : "#b54708" }}>Question {index + 1}: {item.is_correct ? "Correct" : "Needs review"}</strong>
+                <p style={{ margin: "6px 0" }}>{item.question}</p>
+                <p style={{ margin: 0, color: "#6b6472" }}>{item.explanation}</p>
+              </article>
+            ))}
+          </div>
+          <p style={{ background: "#f7f4fa", borderRadius: 10, padding: 12, color: "#51465f", marginTop: 16 }}>{result.mastery_message}</p>
+          <button type="button" className="assessment-next" onClick={() => { setAssessment(null); setResult(null); setAnswers({}); setSubject(""); setTopic(""); }}>Create another assessment <ArrowRight size={15} /></button>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export default function AssessmentsPage() {
   const [search, setSearch] = useState("");

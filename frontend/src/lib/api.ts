@@ -188,3 +188,86 @@ export function saveMyStudentLearningProfile(input: StudentLearningProfileInput)
     { method: "PUT", body: JSON.stringify(input) },
   );
 }
+
+
+export type GeneratedAssessmentQuestion = {
+  id: string;
+  question: string;
+  options: Record<string, string>;
+  difficulty: string;
+};
+
+export type GeneratedAssessment = {
+  id: string;
+  subject: string;
+  topic: string;
+  difficulty: string;
+  total_questions: number;
+  questions: GeneratedAssessmentQuestion[];
+  evidence_status: string;
+};
+
+export type AssessmentQuestionResult = {
+  question_id: string;
+  question: string;
+  student_answer: string;
+  is_correct: boolean;
+  explanation: string;
+  topic: string;
+};
+
+export type AssessmentSubmissionResult = {
+  assessment_id: string;
+  subject: string;
+  topic: string;
+  score: number;
+  correct_answers: number;
+  total_questions: number;
+  results: AssessmentQuestionResult[];
+  evidence_status: string;
+  mastery_updated: boolean;
+  mastery_message: string;
+};
+
+export function generateLearningAssessment(input: {
+  subject: string;
+  topic: string;
+  difficulty: "easy" | "medium" | "hard" | "mixed";
+  number_of_questions: number;
+}) {
+  return sageApiFetch<{ assessment: GeneratedAssessment }>("/api/v1/assessments", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function submitLearningAssessment(input: {
+  assessmentId: string;
+  answers: Record<string, string>;
+}) {
+  return sageApiFetch<{ result: AssessmentSubmissionResult }>(
+    `/api/v1/assessments/${encodeURIComponent(input.assessmentId)}/submit`,
+    {
+      method: "POST",
+      body: JSON.stringify({ answers: input.answers }),
+    },
+  );
+}
+
+export type AssessmentHistoryItem = {
+  id: string;
+  subject: string;
+  topic: string;
+  score: number | null;
+  total_questions: number;
+  evidence_status: string;
+  mastery_updated: boolean;
+  created_at: string;
+  submitted_at: string | null;
+};
+
+export function getAssessmentHistory() {
+  return sageApiFetch<{ attempts: AssessmentHistoryItem[] }>(
+    "/api/v1/assessments/history",
+  );
+}
