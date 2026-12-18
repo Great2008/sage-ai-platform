@@ -1,14 +1,17 @@
 from datetime import datetime, timezone
 from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from google import genai
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import desc, func
+from sqlalchemy import desc, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
+
 from app.core.config import get_settings
 from app.core.security import get_authenticated_db
 from app.engines.quiz_engine import sage_generate_quiz_questions
-from app.models.assessment import AssessmentAttempt
+from app.models.assessment import AssessmentAttempt, AssessmentReviewEvent
 from app.models.identity import User
 from app.models.learning_progress import LearningProgress
 from app.models.student import StudentProfile
@@ -45,8 +48,8 @@ class ReviewAssessmentRequest(BaseModel):
 def _learner(db: Session):
     auth_user_id = UUID(str(db.info["sage_claims"]["sub"]))
     user = db.query(User).filter(User.auth_user_id == auth_user_id).one_or_none()
-    if user is None or user.role != "student" or user.institution_id is not None:
-        raise HTTPException(status_code=403, detail="Assessments are currently available to independent learners.")
+    if user is None or not user.is_active or user.role != "student" or user.institution_id is not None:
+        raise HTTPException(status_code=403, detail="Assessments are currently available to active independent learners.")
     profile = db.query(StudentProfile).filter(StudentProfile.user_id == user.id).one_or_none()
     if profile is None:
         raise HTTPException(status_code=409, detail="Complete your learner profile before starting an assessment.")
@@ -104,7 +107,7 @@ def submit_assessment(attempt_id: UUID, request: SubmitAssessmentRequest, db: Se
     auth_user_id, _ = _learner(db)
     attempt = db.query(AssessmentAttempt).filter(
         AssessmentAttempt.id == attempt_id, AssessmentAttempt.auth_user_id == auth_user_id,
-    ).one_or_none()
+    ).with_for_update().one_or_none()
     if attempt is None:
         raise HTTPException(status_code=404, detail="Assessment not found.")
     if attempt.submitted_at is not None:
@@ -176,7 +179,13 @@ def academic_review_queue(db: Session = Depends(get_authenticated_db)):
 @router.post("/{attempt_id}/review")
 def review_assessment(attempt_id: UUID, request: ReviewAssessmentRequest, db: Session = Depends(get_authenticated_db)):
     reviewer_id = _reviewer(db)
-    attempt = db.query(AssessmentAttempt).filter(AssessmentAttempt.id == attempt_id).one_or_none()
+    # Lock before checking state: competing reviewers serialize here, so only
+    # the first transaction can transition a pending attempt.
+    attempt = db.execute(
+        select(AssessmentAttempt)
+        .where(AssessmentAttempt.id == attempt_id)
+        .with_for_update()
+    ).scalar_one_or_none()
     if attempt is None:
         raise HTTPException(status_code=404, detail="Assessment not found.")
     if attempt.evidence_status != "pending_academic_review" or attempt.submitted_at is None:
@@ -185,22 +194,36 @@ def review_assessment(attempt_id: UUID, request: ReviewAssessmentRequest, db: Se
     supplied = [d.question_id for d in request.decisions]
     if len(supplied) != len(set(supplied)) or set(supplied) != expected:
         raise HTTPException(status_code=422, detail="Provide exactly one review decision for every question.")
+
     decisions = {d.question_id: d for d in request.decisions}
-    reviewed_questions = []
-    for question in attempt.questions:
-        decision = decisions[question["id"]]
-        reviewed_questions.append({
-            **question,
-            "review_status": decision.decision,
-            "review_note": decision.note,
-        })
+    reviewed_questions = [{
+        **question,
+        "review_status": decisions[question["id"]].decision,
+        "review_note": decisions[question["id"]].note,
+    } for question in attempt.questions]
+    rejected = any(d.decision == "rejected" for d in request.decisions)
     attempt.questions = reviewed_questions
     attempt.reviewed_by = reviewer_id
     attempt.reviewed_at = datetime.now(timezone.utc)
     attempt.review_notes = request.notes
-    if any(d.decision == "rejected" for d in request.decisions):
-        attempt.evidence_status = "rejected_after_review"
-        attempt.mastery_updated = False
+    attempt.evidence_status = "rejected_after_review" if rejected else "approved_verified"
+    attempt.mastery_updated = False
+
+    # Immutable review record: the database role receives INSERT/SELECT only.
+    db.add(AssessmentReviewEvent(
+        attempt_id=attempt.id,
+        reviewer_auth_user_id=reviewer_id,
+        decision="rejected" if rejected else "approved",
+        question_decisions=[{
+            "question_id": d.question_id,
+            "decision": d.decision,
+            "note": d.note,
+        } for d in request.decisions],
+        notes=request.notes,
+        reviewed_at=attempt.reviewed_at,
+    ))
+
+    if rejected:
         db.commit()
         return {"review": {
             "assessment_id": str(attempt.id), "evidence_status": attempt.evidence_status,
@@ -208,46 +231,51 @@ def review_assessment(attempt_id: UUID, request: ReviewAssessmentRequest, db: Se
             "message": "At least one question or answer key was rejected. This attempt will not affect mastery.",
         }}
 
-    attempt.evidence_status = "approved_verified"
-    # Two independently reviewed attempts are required before mastery is recalculated.
+    # The unique topic key plus ON CONFLICT prevents duplicate progress rows
+    # when different assessments for the same topic are reviewed concurrently.
+    db.execute(pg_insert(LearningProgress).values(
+        student_id=attempt.student_id,
+        subject=attempt.subject,
+        topic=attempt.topic,
+        mastery_level=0.0,
+        attempts=0,
+        average_score=0.0,
+        strengths=[],
+        improvement_areas=[],
+    ).on_conflict_do_nothing(constraint="uq_student_subject_topic"))
+
+    progress = db.execute(
+        select(LearningProgress).where(
+            LearningProgress.student_id == attempt.student_id,
+            LearningProgress.subject == attempt.subject,
+            LearningProgress.topic == attempt.topic,
+        ).with_for_update()
+    ).scalar_one()
+
+    # Recalculate from every approved attempt, not just the latest three.
+    # Existing mastery is preserved: verified assessment evidence may raise
+    # mastery, but this workflow never silently lowers previously recorded mastery.
     verified = db.query(AssessmentAttempt).filter(
         AssessmentAttempt.student_id == attempt.student_id,
         AssessmentAttempt.subject == attempt.subject,
         AssessmentAttempt.topic == attempt.topic,
         AssessmentAttempt.evidence_status == "approved_verified",
         AssessmentAttempt.score.is_not(None),
-    ).order_by(desc(AssessmentAttempt.reviewed_at)).limit(3).all()
-    verified_count = db.query(func.count(AssessmentAttempt.id)).filter(
-        AssessmentAttempt.student_id == attempt.student_id,
-        AssessmentAttempt.subject == attempt.subject,
-        AssessmentAttempt.topic == attempt.topic,
-        AssessmentAttempt.evidence_status == "approved_verified",
-        AssessmentAttempt.score.is_not(None),
-    ).scalar() or 0
-    mastery_updated = False
+    ).all()
+    verified_count = len(verified)
+    mastery_updated = verified_count >= 2
     mastery_value = None
-    if verified_count >= 2:
-        progress = db.query(LearningProgress).filter(
-            LearningProgress.student_id == attempt.student_id,
-            LearningProgress.subject == attempt.subject,
-            LearningProgress.topic == attempt.topic,
-        ).one_or_none()
-        if progress is None:
-            progress = LearningProgress(
-                student_id=attempt.student_id, subject=attempt.subject,
-                topic=attempt.topic, mastery_level=0.0, attempts=0,
-                average_score=0.0, strengths=[], improvement_areas=[],
-            )
-            db.add(progress)
-        # Use the most recent three academically verified scores only.
-        mastery_value = round(sum(item.score for item in verified) / len(verified), 2)
+    if mastery_updated:
+        evidence_average = round(sum(item.score for item in verified) / verified_count, 2)
+        previous_mastery = float(progress.mastery_level or 0.0)
+        mastery_value = max(previous_mastery, evidence_average)
         progress.mastery_level = mastery_value
-        progress.attempts = verified_count
-        progress.average_score = mastery_value
-        mastery_updated = True
-        # Mark every attempt that contributed to this mastery calculation.
+        progress.average_score = evidence_average
+        progress.attempts = max(int(progress.attempts or 0), verified_count)
+        # Mark all verified attempts represented by the cumulative average.
         for verified_attempt in verified:
             verified_attempt.mastery_updated = True
+
     db.commit()
     return {"review": {
         "assessment_id": str(attempt.id), "evidence_status": attempt.evidence_status,
