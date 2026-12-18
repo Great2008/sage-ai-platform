@@ -66,3 +66,13 @@ Institution staff, parents/guardians, superadmins, account linking, deletion, an
 ## Rollback
 
 The security migration intentionally refuses an automated downgrade. Disabling RLS during rollback could expose learner records. Make policy changes through a separately reviewed forward migration.
+
+
+## Future table permissions
+
+This migration deliberately does not change schema-wide PostgreSQL default privileges. Its privilege revocations and grants are scoped to the five named SAGE core tables only. Whenever a future SAGE table is introduced, its own reviewed migration must explicitly:
+- revoke unintended privileges from PUBLIC and Supabase API roles;
+- grant only the required operations to `sage_app`;
+- enable RLS and add policies before application access is enabled.
+
+This avoids changing access defaults for unrelated applications or tables in the shared Supabase `public` schema.
