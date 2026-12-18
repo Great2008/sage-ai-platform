@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from google import genai
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.security import get_authenticated_db
@@ -217,9 +217,16 @@ def review_assessment(attempt_id: UUID, request: ReviewAssessmentRequest, db: Se
         AssessmentAttempt.evidence_status == "approved_verified",
         AssessmentAttempt.score.is_not(None),
     ).order_by(desc(AssessmentAttempt.reviewed_at)).limit(3).all()
+    verified_count = db.query(func.count(AssessmentAttempt.id)).filter(
+        AssessmentAttempt.student_id == attempt.student_id,
+        AssessmentAttempt.subject == attempt.subject,
+        AssessmentAttempt.topic == attempt.topic,
+        AssessmentAttempt.evidence_status == "approved_verified",
+        AssessmentAttempt.score.is_not(None),
+    ).scalar() or 0
     mastery_updated = False
     mastery_value = None
-    if len(verified) >= 2:
+    if verified_count >= 2:
         progress = db.query(LearningProgress).filter(
             LearningProgress.student_id == attempt.student_id,
             LearningProgress.subject == attempt.subject,
@@ -235,7 +242,7 @@ def review_assessment(attempt_id: UUID, request: ReviewAssessmentRequest, db: Se
         # Use the most recent three academically verified scores only.
         mastery_value = round(sum(item.score for item in verified) / len(verified), 2)
         progress.mastery_level = mastery_value
-        progress.attempts = max(progress.attempts or 0, len(verified))
+        progress.attempts = verified_count
         progress.average_score = mastery_value
         mastery_updated = True
         attempt.mastery_updated = True
@@ -243,7 +250,7 @@ def review_assessment(attempt_id: UUID, request: ReviewAssessmentRequest, db: Se
     return {"review": {
         "assessment_id": str(attempt.id), "evidence_status": attempt.evidence_status,
         "mastery_updated": mastery_updated, "mastery_level": mastery_value,
-        "verified_attempts": len(verified),
+        "verified_attempts": verified_count,
         "message": (
             "The reviewed evidence has updated topic mastery."
             if mastery_updated else
