@@ -1,12 +1,16 @@
 from functools import lru_cache
+from uuid import UUID
 
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientError, PyJWTError
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.database import get_db
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -60,3 +64,24 @@ def get_current_claims(
             headers={"WWW-Authenticate": "Bearer"},
         )
     return verify_supabase_token(credentials.credentials)
+
+
+def get_authenticated_db(
+    claims: dict = Depends(get_current_claims),
+    db: Session = Depends(get_db),
+) -> Session:
+    """Bind the verified Supabase identity to this transaction for RLS."""
+    try:
+        auth_user_id = str(UUID(str(claims["sub"])))
+    except (KeyError, ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="The authenticated account identifier is invalid.",
+        ) from exc
+
+    db.execute(
+        text("SELECT set_config('sage.auth_user_id', :auth_user_id, true)"),
+        {"auth_user_id": auth_user_id},
+    )
+    db.info["sage_claims"] = claims
+    return db

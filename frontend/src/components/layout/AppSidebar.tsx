@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, BookOpen, Brain, ClipboardList,
   ChartNoAxesCombined, CalendarDays, Settings,
-  Bell, X, GraduationCap
+  Bell, X, GraduationCap, UserRound
 } from "lucide-react";
 
 const navigation = [
@@ -15,6 +15,7 @@ const navigation = [
   { label: "Assessments", href: "/assessments", Icon: ClipboardList },
   { label: "My Progress", href: "/progress", Icon: ChartNoAxesCombined },
   { label: "Study Planner", href: "/planner", Icon: CalendarDays },
+  { label: "Learning Profile", href: "/student-profile", Icon: UserRound },
 ];
 
 export default function AppSidebar({

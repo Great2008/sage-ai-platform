@@ -121,3 +121,35 @@ export type AuthenticatedProfile = {
 export function getAuthenticatedProfile() {
   return sageApiFetch<AuthenticatedProfile>("/api/v1/auth/me");
 }
+
+export type StudentLearningProfile = {
+  id: string;
+  education_level: string;
+  academic_stage: string;
+  country: string;
+  curriculum: string;
+  subjects: string[];
+  learning_goals: string | null;
+  learning_style: string | null;
+  additional_information: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+};
+
+export type StudentLearningProfileInput = Omit<
+  StudentLearningProfile,
+  "id" | "created_at" | "updated_at"
+>;
+
+export function getMyStudentLearningProfile() {
+  return sageApiFetch<{ profile: StudentLearningProfile | null }>(
+    "/api/v1/student-profile/me",
+  );
+}
+
+export function saveMyStudentLearningProfile(input: StudentLearningProfileInput) {
+  return sageApiFetch<{ profile: StudentLearningProfile }>(
+    "/api/v1/student-profile/me",
+    { method: "PUT", body: JSON.stringify(input) },
+  );
+}
