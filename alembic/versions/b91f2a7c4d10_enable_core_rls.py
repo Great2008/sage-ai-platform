@@ -51,6 +51,40 @@ def upgrade() -> None:
     END
     $$;
     """)
+    # Table-level REVOKE does not remove separately granted column privileges.
+    # Remove those too (the hosted database currently has REFERENCES grants).
+    op.execute("""
+    DO $
+    DECLARE table_name text; role_name text; column_name text;
+    BEGIN
+        FOREACH table_name IN ARRAY ARRAY[
+            'institutions', 'users', 'student_profiles',
+            'learning_progress', 'alembic_version'
+        ] LOOP
+            FOREACH role_name IN ARRAY ARRAY[
+                'PUBLIC', 'anon', 'authenticated', 'service_role'
+            ] LOOP
+                IF role_name = 'PUBLIC' OR EXISTS (
+                    SELECT 1 FROM pg_roles WHERE rolname = role_name
+                ) THEN
+                    FOR column_name IN
+                        SELECT attname FROM pg_attribute
+                        WHERE attrelid = format('public.%I', table_name)::regclass
+                          AND attnum > 0 AND NOT attisdropped
+                    LOOP
+                        EXECUTE format(
+                            'REVOKE ALL PRIVILEGES (%I) ON TABLE public.%I FROM %s',
+                            column_name, table_name,
+                            CASE WHEN role_name = 'PUBLIC' THEN 'PUBLIC'
+                                 ELSE quote_ident(role_name) END
+                        );
+                    END LOOP;
+                END IF;
+            END LOOP;
+        END LOOP;
+    END
+    $;
+    """)
     # Future tables created by the migration owner must not become public by default.
     op.execute("""
         ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
