@@ -38,7 +38,7 @@ export default function Dashboard() {
             <h1>{greeting} <span>✦</span></h1>
             <p>Your dashboard reflects learning records saved to your SAGE account.</p>
           </div>
-          <button className="primary" onClick={() => router.push(data?.profile_required ? "/settings" : "/assessments")}>
+          <button className="primary" onClick={() => router.push(data?.profile_required ? "/student-profile" : "/assessments")}>
             <Play size={15} /> {data?.profile_required ? "Complete your profile" : "Start an assessment"}
           </button>
         </section>
@@ -50,7 +50,7 @@ export default function Dashboard() {
           <section className="panel">
             <h3>Set up your learner profile</h3>
             <p>Complete your academic profile to start assessments and build your learning record.</p>
-            <button className="primary" onClick={() => router.push("/settings")}>Complete profile <ArrowUpRight size={15}/></button>
+            <button className="primary" onClick={() => router.push("/student-profile")}>Complete profile <ArrowUpRight size={15}/></button>
           </section>
         )}
 
