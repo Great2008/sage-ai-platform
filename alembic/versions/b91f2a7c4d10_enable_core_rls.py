@@ -27,7 +27,6 @@ def upgrade() -> None:
     END
     $$;
     """)
-    op.execute("ALTER ROLE sage_app NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS")
     # Remove broad privileges from the existing SAGE core tables only.
     # RLS does not protect TRUNCATE, so revoke every direct privilege first.
     op.execute("""
