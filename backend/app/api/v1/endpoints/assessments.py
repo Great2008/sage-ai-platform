@@ -245,7 +245,9 @@ def review_assessment(attempt_id: UUID, request: ReviewAssessmentRequest, db: Se
         progress.attempts = verified_count
         progress.average_score = mastery_value
         mastery_updated = True
-        attempt.mastery_updated = True
+        # Mark every attempt that contributed to this mastery calculation.
+        for verified_attempt in verified:
+            verified_attempt.mastery_updated = True
     db.commit()
     return {"review": {
         "assessment_id": str(attempt.id), "evidence_status": attempt.evidence_status,
