@@ -1,11 +1,10 @@
 from datetime import datetime, timezone
-from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from google import genai
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, text
+from sqlalchemy import desc, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
