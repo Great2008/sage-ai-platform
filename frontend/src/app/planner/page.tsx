@@ -46,7 +46,7 @@ export default function PlannerPage() {
   const [selectedDate, setSelectedDate] = useState(dateKey(today));
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
-  const [subject, setSubject] = useState("Mathematics");
+  const [subject, setSubject] = useState("");
   const [start, setStart] = useState("09:00");
   const [duration, setDuration] = useState("45");
   const [formDate, setFormDate] = useState(dateKey(today));
