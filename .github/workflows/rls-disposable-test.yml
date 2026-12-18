@@ -179,6 +179,15 @@ jobs:
       - name: Run cross-learner RLS isolation tests
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO users (
+            id, auth_user_id, full_name, email, role, institution_id, is_active
+          ) VALUES (
+            '99999999-9999-4999-8999-999999999999',
+            'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            'SAGE RLS Reviewer', 'rls-reviewer@example.invalid',
+            'sage_superadmin', NULL, true
+          );
+
           SET ROLE sage_app_login;
           BEGIN;
           SELECT set_config('sage.auth_user_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
@@ -221,6 +230,17 @@ jobs:
             '[]'::jsonb, '[]'::jsonb, '[]'::jsonb
           );
 
+          INSERT INTO assessment_attempts (
+            id, auth_user_id, student_id, subject, topic, education_level,
+            difficulty, questions, total_questions, evidence_status, mastery_updated
+          ) VALUES (
+            '77777777-7777-4777-8777-777777777777',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            '22222222-2222-4222-8222-222222222222',
+            'Mathematics', 'Algebra', 'Senior Secondary',
+            'medium', '[]'::jsonb, 3, 'pending_academic_review', false
+          );
+
           INSERT INTO tutor_conversations (
             id, auth_user_id, title, subject
           ) VALUES (
@@ -239,6 +259,10 @@ jobs:
 
           DO $body$
           BEGIN
+            IF (SELECT count(*) FROM assessment_attempts
+                WHERE id = '77777777-7777-4777-8777-777777777777') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: learner A cannot read their own assessment attempt';
+            END IF;
             IF (SELECT count(*) FROM tutor_conversations
                 WHERE id = '55555555-5555-4555-8555-555555555555') <> 1 THEN
               RAISE EXCEPTION 'FAIL: learner A cannot read their own tutor conversation';
@@ -261,6 +285,10 @@ jobs:
             IF (SELECT count(*) FROM learning_progress
                 WHERE id = '44444444-4444-4444-8444-444444444444') <> 0 THEN
               RAISE EXCEPTION 'FAIL: learner B can see learner A learning progress';
+            END IF;
+            IF (SELECT count(*) FROM assessment_attempts
+                WHERE id = '77777777-7777-4777-8777-777777777777') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: learner B can see learner A assessment attempt';
             END IF;
             IF (SELECT count(*) FROM tutor_conversations
                 WHERE id = '55555555-5555-4555-8555-555555555555') <> 0 THEN
@@ -359,6 +387,31 @@ jobs:
             EXCEPTION WHEN insufficient_privilege THEN
               NULL;
             END;
+          END
+          $body$;
+          SELECT set_config('sage.auth_user_id', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', true);
+
+          DO $body$
+          DECLARE affected integer;
+          BEGIN
+            IF (SELECT count(*) FROM assessment_attempts
+                WHERE id = '77777777-7777-4777-8777-777777777777') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: SAGE Superadmin cannot read assessment review queue';
+            END IF;
+            UPDATE assessment_attempts
+            SET evidence_status = 'approved_verified'
+            WHERE id = '77777777-7777-4777-8777-777777777777';
+            GET DIAGNOSTICS affected = ROW_COUNT;
+            IF affected <> 1 THEN
+              RAISE EXCEPTION 'FAIL: SAGE Superadmin cannot review assessment attempts';
+            END IF;
+            UPDATE learning_progress
+            SET mastery_level = 88
+            WHERE id = '44444444-4444-4444-8444-444444444444';
+            GET DIAGNOSTICS affected = ROW_COUNT;
+            IF affected <> 1 THEN
+              RAISE EXCEPTION 'FAIL: SAGE Superadmin cannot update verified learning mastery';
+            END IF;
           END
           $body$;
           ROLLBACK;
