@@ -12,12 +12,12 @@ logger = logging.getLogger(__name__)
 
 # Redact credentials if a driver includes a connection URL in its error text.
 _DATABASE_CREDENTIALS = re.compile(
-    r"(?i)(postgres(?:ql)?(?:\\+[^:/@]+)?://)[^@\\s]+@"
+    r"(?i)(postgres(?:ql)?(?:\+[^:/@]+)?://)[^@\s]+@"
 )
 
 
 def _redact_database_error(message: str) -> str:
-    return _DATABASE_CREDENTIALS.sub(r"\\1[REDACTED]@", message)
+    return _DATABASE_CREDENTIALS.sub(r"\1[REDACTED]@", message)
 
 
 class Base(DeclarativeBase):
