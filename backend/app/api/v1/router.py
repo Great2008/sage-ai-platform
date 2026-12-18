@@ -3,9 +3,11 @@ from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.tutor import router as tutor_router
 from app.api.v1.endpoints.student_profile import router as student_profile_router
 from app.api.v1.endpoints.assessments import router as assessments_router
+from app.api.v1.endpoints.learner_summary import router as learner_summary_router
 
 api_router = APIRouter()
 api_router.include_router(auth_router, prefix="/auth", tags=["authentication"])
 api_router.include_router(tutor_router, prefix="/tutor", tags=["AI tutor"])
 api_router.include_router(student_profile_router, prefix="/student-profile", tags=["student profile"])
 api_router.include_router(assessments_router, prefix="/assessments", tags=["assessments"])
+api_router.include_router(learner_summary_router, prefix="/learner", tags=["learner dashboard"])

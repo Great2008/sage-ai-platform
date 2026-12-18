@@ -1,87 +1,100 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/layout/AppShell";
 import {
-  BookOpen, Flame, Target, Clock3, ChartNoAxesCombined,
-  ChevronRight, ArrowUpRight, Sparkles, Play
+  BookOpen, Target, ChartNoAxesCombined, ChevronRight, ArrowUpRight,
+  Sparkles, Play, ClipboardCheck, RefreshCw
 } from "lucide-react";
-
-const subjects = [
-  { name: "Mathematics", topic: "Algebra and equations", progress: 78, color: "purple" },
-  { name: "English Language", topic: "Reading comprehension", progress: 64, color: "green" },
-  { name: "Basic Science", topic: "The living environment", progress: 45, color: "gold" },
-];
-
-const activities = [
-  ["Algebra: Linear equations", "Mathematics", "20 min"],
-  ["Understanding ecosystems", "Basic Science", "15 min"],
-  ["Comprehension practice", "English Language", "10 min"],
-];
+import { getLearnerSummary, type LearnerSummary } from "@/lib/api";
 
 export default function Dashboard() {
   const router = useRouter();
+  const [data, setData] = useState<LearnerSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    getLearnerSummary()
+      .then((result) => { if (active) setData(result); })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : "We couldn't load your learning records.");
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const summary = data?.summary;
+  const greeting = data?.learner_name ? `Welcome back, ${data.learner_name.split(" ")[0]}` : "Welcome to SAGE";
 
   return (
     <AppShell title="Dashboard">
-        <div className="content">
-          <div className="preview">
-            PREVIEW MODE — Sample dashboard data. Personal learning records will appear here.
+      <div className="content">
+        <section className="welcome">
+          <div>
+            <span className="eyebrow">YOUR LEARNING JOURNEY CONTINUES</span>
+            <h1>{greeting} <span>✦</span></h1>
+            <p>Your dashboard reflects learning records saved to your SAGE account.</p>
           </div>
+          <button className="primary" onClick={() => router.push(data?.profile_required ? "/student-profile" : "/assessments")}>
+            <Play size={15} /> {data?.profile_required ? "Complete your profile" : "Start an assessment"}
+          </button>
+        </section>
 
-          <section className="welcome">
-            <div>
-              <span className="eyebrow">YOUR LEARNING JOURNEY CONTINUES</span>
-              <h1>Good morning, Alex <span>✦</span></h1>
-              <p>Every step forward is progress. Ready to learn something new today?</p>
-            </div>
-            <button className="primary" onClick={() => router.push("/learning")}>
-              <Play size={15} /> Continue learning
-            </button>
+        {loading && <div className="panel" role="status">Loading your learning records…</div>}
+        {error && <div className="panel" role="alert"><p>{error}</p><button onClick={() => window.location.reload()}><RefreshCw size={14}/> Try again</button></div>}
+
+        {!loading && !error && data?.profile_required && (
+          <section className="panel">
+            <h3>Set up your learner profile</h3>
+            <p>Complete your academic profile to start assessments and build your learning record.</p>
+            <button className="primary" onClick={() => router.push("/student-profile")}>Complete profile <ArrowUpRight size={15}/></button>
           </section>
+        )}
 
+        {!loading && !error && data && !data.profile_required && summary && <>
           <section className="stats">
             <article className="stat">
-              <div className="stat-label">Learning progress <ChartNoAxesCombined /></div>
-              <h2>68<span>%</span></h2>
-              <p><b>↑ 8%</b> from last week</p>
-              <div className="track"><div style={{width:"68%"}} /></div>
+              <div className="stat-label">Average mastery <ChartNoAxesCombined /></div>
+              <h2>{summary.average_mastery === null ? "—" : <>{summary.average_mastery}<span>%</span></>}</h2>
+              <p>Across recorded learning topics</p>
+              <small>Only verified learning records are counted.</small>
             </article>
             <article className="stat">
-              <div className="stat-label">Study time <Clock3 /></div>
-              <h2>12.5 <span>hrs</span></h2>
-              <p><b>↑ 2.5 hrs</b> this week</p>
-              <small>Weekly goal: 15 hours</small>
-            </article>
-            <article className="stat">
-              <div className="stat-label">Study streak <Flame /></div>
-              <h2>7 <span>days</span></h2>
-              <p><b>Keep it up!</b> Building a habit</p>
-              <small>You've been showing up consistently.</small>
+              <div className="stat-label">Tracked topics <BookOpen /></div>
+              <h2>{summary.tracked_topics}</h2>
+              <p>Topics with saved progress</p>
+              <small>From your learning profile.</small>
             </article>
             <article className="stat">
               <div className="stat-label">Mastered topics <Target /></div>
-              <h2>24</h2>
-              <p><b>4 new</b> this month</p>
-              <small>Keep strengthening what you know.</small>
+              <h2>{summary.mastered_topics}</h2>
+              <p>Topics at 80% mastery or above</p>
+              <small>Based on verified mastery records.</small>
+            </article>
+            <article className="stat">
+              <div className="stat-label">Assessments submitted <ClipboardCheck /></div>
+              <h2>{summary.submitted_assessments}</h2>
+              <p>{summary.pending_reviews} awaiting academic review</p>
+              <small>{summary.average_assessment_score === null ? "No submitted scores yet." : `Average submitted score: ${summary.average_assessment_score}%`}</small>
             </article>
           </section>
 
           <section className="columns">
             <article className="panel">
               <div className="panel-heading">
-                <div><h3>Your subjects</h3><p>Track your learning across subjects.</p></div>
-                <button onClick={() => router.push("/learning")}>View all <ArrowUpRight size={15}/></button>
+                <div><h3>Your learning topics</h3><p>Subject mastery from your saved records.</p></div>
+                <button onClick={() => router.push("/progress")}>View progress <ArrowUpRight size={15}/></button>
               </div>
-              {subjects.map(subject => (
+              {data.subjects.length === 0 ? <p>No topic progress has been recorded yet. Complete an assessment and have its evidence reviewed to begin tracking mastery.</p> : data.subjects.map((subject, index) => (
                 <div className="subject" key={subject.name}>
-                  <div className={`subject-icon ${subject.color}`}>
-                    {subject.color === "purple" ? "∑" : subject.color === "green" ? "Aa" : "⚛"}
-                  </div>
+                  <div className={`subject-icon ${["purple", "green", "gold"][index % 3]}`}>{subject.name.slice(0, 2)}</div>
                   <div className="subject-info">
-                    <div className="subject-title"><strong>{subject.name}</strong><b>{subject.progress}%</b></div>
-                    <p>{subject.topic}</p>
-                    <div className="track"><div className={subject.color} style={{width:`${subject.progress}%`}} /></div>
+                    <div className="subject-title"><strong>{subject.name}</strong><b>{subject.average_mastery}%</b></div>
+                    <p>{subject.tracked_topics} tracked {subject.tracked_topics === 1 ? "topic" : "topics"} · {subject.mastered_topics} mastered</p>
+                    <div className="track"><div className={["purple", "green", "gold"][index % 3]} style={{width:`${subject.average_mastery}%`}} /></div>
                   </div>
                   <ChevronRight className="subject-arrow" size={18}/>
                 </div>
@@ -90,30 +103,26 @@ export default function Dashboard() {
 
             <article className="panel goal">
               <div className="panel-heading">
-                <div><h3>Weekly goal</h3><p>Small steps make big progress.</p></div>
-                <Target />
+                <div><h3>Assessment overview</h3><p>Your saved assessment activity.</p></div>
+                <ClipboardCheck />
               </div>
-              <div className="goal-ring"><div><strong>12.5</strong><span>of 15 hours</span></div></div>
-              <p className="goal-message">You're almost there! Just <b>2.5 hours</b> to reach your goal.</p>
-              <div className="days">
-                {["M","T","W","T","F","S","S"].map((day,i) =>
-                  <span className={i < 5 ? "done" : ""} key={i}>{day}</span>
-                )}
-              </div>
+              <div className="goal-ring"><div><strong>{summary.submitted_assessments}</strong><span>submitted</span></div></div>
+              <p className="goal-message">{summary.pending_reviews} assessment{summary.pending_reviews === 1 ? "" : "s"} awaiting academic review.</p>
+              <button onClick={() => router.push("/assessments")}>View assessments <ArrowUpRight size={15}/></button>
             </article>
           </section>
 
           <section className="columns lower">
             <article className="panel">
               <div className="panel-heading">
-                <div><h3>Today's learning</h3><p>Pick up where you left off.</p></div>
-                <button onClick={() => router.push("/planner")}>See schedule <ArrowUpRight size={15}/></button>
+                <div><h3>Recent learning activity</h3><p>Events recorded in your account.</p></div>
+                <button onClick={() => router.push("/progress")}>See progress <ArrowUpRight size={15}/></button>
               </div>
-              {activities.map(([title, subject, time]) => (
-                <div className="activity" key={title}>
+              {data.recent_activity.length === 0 ? <p>Your recent learning activity will appear here as you complete assessments and build verified topic records.</p> : data.recent_activity.slice(0, 5).map((activity) => (
+                <div className="activity" key={activity.id}>
                   <div className="activity-icon"><BookOpen size={18}/></div>
-                  <div><strong>{title}</strong><p>{subject} · {time}</p></div>
-                  <button onClick={() => router.push("/learning")}>Start <ChevronRight size={14}/></button>
+                  <div><strong>{activity.title}</strong><p>{activity.detail} · {new Date(activity.occurred_at).toLocaleDateString()}</p></div>
+                  {activity.score !== null && <strong>{activity.score}%</strong>}
                 </div>
               ))}
             </article>
@@ -122,13 +131,14 @@ export default function Dashboard() {
               <div className="ai-icon"><Sparkles size={25}/></div>
               <span>YOUR PERSONAL AI COMPANION</span>
               <h2>Meet your AI Tutor</h2>
-              <p>Ask questions, explore difficult topics and get explanations tailored to the way you learn.</p>
+              <p>Ask questions, explore difficult topics and get explanations tailored to your saved learning context.</p>
               <button onClick={() => router.push("/tutor")}>Start a conversation <ArrowUpRight size={16}/></button>
             </article>
           </section>
+        </>}
 
-          <footer>© 2026 SAGE · An educational platform by READS Technologies</footer>
-        </div>
+        <footer>© 2026 SAGE · An educational platform by READS Technologies</footer>
+      </div>
     </AppShell>
   );
 }
