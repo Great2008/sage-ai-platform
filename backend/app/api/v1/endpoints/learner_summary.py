@@ -110,6 +110,7 @@ def learner_summary(db: Session = Depends(get_authenticated_db)):
     activity.sort(key=lambda item: item["occurred_at"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
 
     return {
+        "learner_name": user.full_name,
         "profile_required": False,
         "summary": {
             "tracked_topics": len(progress_rows),
