@@ -53,8 +53,20 @@ def upgrade() -> None:
             WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)));
         CREATE POLICY sage_assessment_attempts_update_own
         ON assessment_attempts FOR UPDATE TO sage_app
-        USING (auth_user_id::text = current_setting('sage.auth_user_id', true))
-        WITH CHECK (auth_user_id::text = current_setting('sage.auth_user_id', true));
+        USING (
+            auth_user_id::text = current_setting('sage.auth_user_id', true)
+            AND student_id IN (
+                SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+            )
+        )
+        WITH CHECK (
+            auth_user_id::text = current_setting('sage.auth_user_id', true)
+            AND student_id IN (
+                SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+            )
+        );
     """)
 
 def downgrade() -> None:
