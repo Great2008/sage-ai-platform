@@ -287,3 +287,18 @@ def review_assessment(attempt_id: UUID, request: ReviewAssessmentRequest, db: Se
             "The questions are approved. One more independently reviewed attempt is required before topic mastery can be updated."
         ),
     }}
+
+
+@router.get("/{attempt_id}/review-history")
+def assessment_review_history(attempt_id: UUID, db: Session = Depends(get_authenticated_db)):
+    _reviewer(db)
+    events = db.query(AssessmentReviewEvent).filter(
+        AssessmentReviewEvent.attempt_id == attempt_id,
+    ).order_by(desc(AssessmentReviewEvent.reviewed_at)).all()
+    return {"reviews": [{
+        "reviewer_auth_user_id": str(event.reviewer_auth_user_id),
+        "decision": event.decision,
+        "question_decisions": event.question_decisions,
+        "notes": event.notes,
+        "reviewed_at": event.reviewed_at,
+    } for event in events]}
