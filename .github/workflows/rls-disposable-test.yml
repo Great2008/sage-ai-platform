@@ -7,6 +7,7 @@ on:
       - "alembic/**"
       - "backend/app/models/**"
       - "backend/app/api/v1/endpoints/student_profile.py"
+      - "backend/app/api/v1/endpoints/tutor.py"
       - "backend/app/core/security.py"
       - "docs/RLS_INTEGRATION_TEST_PLAN.md"
       - "docs/PRODUCTION_RLS_SECURITY_REVIEW.md"
@@ -81,7 +82,7 @@ jobs:
             FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS roles(role_name)
             CROSS JOIN unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'alembic_version'
+              'learning_progress', 'tutor_conversations', 'tutor_messages', 'alembic_version'
             ]) AS tables(table_name)
             WHERE has_table_privilege(role_name, format('public.%I', table_name), 'SELECT')
                OR has_table_privilege(role_name, format('public.%I', table_name), 'INSERT')
@@ -106,7 +107,7 @@ jobs:
             WHERE columns.table_schema = 'public'
               AND columns.table_name IN (
                 'institutions', 'users', 'student_profiles',
-                'learning_progress', 'alembic_version'
+                'learning_progress', 'tutor_conversations', 'tutor_messages', 'alembic_version'
               )
               AND has_column_privilege(
                 roles.role_name,
@@ -165,7 +166,7 @@ jobs:
               FROM pg_class c
               JOIN pg_roles r ON r.oid = c.relowner
               WHERE c.relnamespace = 'public'::regnamespace
-                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress')
+                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress', 'tutor_conversations', 'tutor_messages')
                 AND r.rolname IN ('sage_app', 'sage_app_login')
             ) THEN
               RAISE EXCEPTION 'application roles must not own protected tables';
@@ -219,6 +220,35 @@ jobs:
             '[]'::jsonb, '[]'::jsonb, '[]'::jsonb
           );
 
+          INSERT INTO tutor_conversations (
+            id, auth_user_id, title, subject
+          ) VALUES (
+            '55555555-5555-4555-8555-555555555555',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            'Learner A private chat', 'Biology'
+          );
+
+          INSERT INTO tutor_messages (
+            id, conversation_id, role, content
+          ) VALUES (
+            '66666666-6666-4666-8666-666666666666',
+            '55555555-5555-4555-8555-555555555555',
+            'user', 'A private learning question'
+          );
+
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM tutor_conversations
+                WHERE id = '55555555-5555-4555-8555-555555555555') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: learner A cannot read their own tutor conversation';
+            END IF;
+            IF (SELECT count(*) FROM tutor_messages
+                WHERE id = '66666666-6666-4666-8666-666666666666') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: learner A cannot read their own tutor message';
+            END IF;
+          END
+          $body$;
+
           SELECT set_config('sage.auth_user_id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true);
 
           DO $body$
@@ -230,6 +260,14 @@ jobs:
             IF (SELECT count(*) FROM learning_progress
                 WHERE id = '44444444-4444-4444-8444-444444444444') <> 0 THEN
               RAISE EXCEPTION 'FAIL: learner B can see learner A learning progress';
+            END IF;
+            IF (SELECT count(*) FROM tutor_conversations
+                WHERE id = '55555555-5555-4555-8555-555555555555') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: learner B can see learner A tutor conversation';
+            END IF;
+            IF (SELECT count(*) FROM tutor_messages
+                WHERE id = '66666666-6666-4666-8666-666666666666') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: learner B can see learner A tutor message';
             END IF;
           END
           $body$;
@@ -253,6 +291,51 @@ jobs:
               UPDATE users SET role = 'admin'
               WHERE auth_user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
               RAISE EXCEPTION 'FAIL: application role changed a user role';
+            EXCEPTION WHEN insufficient_privilege THEN
+              NULL;
+            END;
+          END
+          $body$;
+
+          DO $body$
+          DECLARE affected integer;
+          BEGIN
+            UPDATE tutor_conversations
+            SET title = 'Learner B changed this'
+            WHERE id = '55555555-5555-4555-8555-555555555555';
+            GET DIAGNOSTICS affected = ROW_COUNT;
+            IF affected <> 0 THEN
+              RAISE EXCEPTION 'FAIL: learner B updated learner A tutor conversation';
+            END IF;
+          END
+          $body$;
+
+          DO $body$
+          BEGIN
+            BEGIN
+              INSERT INTO tutor_conversations (id, auth_user_id, title, subject)
+              VALUES (
+                '77777777-7777-4777-8777-777777777777',
+                'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                'Cross-user attempt', 'Biology'
+              );
+              RAISE EXCEPTION 'FAIL: cross-user tutor conversation insert unexpectedly succeeded';
+            EXCEPTION WHEN insufficient_privilege THEN
+              NULL;
+            END;
+          END
+          $body$;
+
+          DO $body$
+          BEGIN
+            BEGIN
+              INSERT INTO tutor_messages (id, conversation_id, role, content)
+              VALUES (
+                '88888888-8888-4888-8888-888888888888',
+                '55555555-5555-4555-8555-555555555555',
+                'user', 'Cross-user attempt'
+              );
+              RAISE EXCEPTION 'FAIL: cross-user tutor message insert unexpectedly succeeded';
             EXCEPTION WHEN insufficient_privilege THEN
               NULL;
             END;
