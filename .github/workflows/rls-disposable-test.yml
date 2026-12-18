@@ -62,12 +62,16 @@ jobs:
           CREATE ROLE anon NOLOGIN NOBYPASSRLS;
           CREATE ROLE authenticated NOLOGIN NOBYPASSRLS;
           CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          SQL
+
+      - name: Apply core schema and reproduce hosted grants
+        run: |
+          python -m alembic -c alembic.ini upgrade 67d443bff504
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           -- Reproduce the broad legacy grants discovered in the hosted project.
           GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
           SQL
-
-      - name: Apply migrations to disposable PostgreSQL
-        run: python -m alembic -c alembic.ini upgrade head
+          python -m alembic -c alembic.ini upgrade head
 
       - name: Verify public API roles have no direct table privileges
         run: |
