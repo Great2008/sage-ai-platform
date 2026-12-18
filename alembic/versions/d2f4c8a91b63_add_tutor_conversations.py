@@ -65,6 +65,17 @@ def upgrade() -> None:
         ["conversation_id", "created_at"],
     )
 
+    # Remove Supabase's broad default API grants. These new tables are
+    # accessible only through the least-privilege backend application role.
+    op.execute(
+        "REVOKE ALL PRIVILEGES ON TABLE tutor_conversations, tutor_messages "
+        "FROM PUBLIC"
+    )
+    op.execute("""
+        REVOKE ALL PRIVILEGES ON TABLE tutor_conversations, tutor_messages
+        FROM anon, authenticated, service_role
+    """)
+
     # Only the least-privilege application role can access these tables.
     op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON tutor_conversations TO sage_app")
     op.execute("GRANT SELECT, INSERT, DELETE ON tutor_messages TO sage_app")
