@@ -90,12 +90,13 @@ export default function TutorPage() {
 
   useEffect(() => {
     if (!activeConversationId) return;
+    const conversationId = activeConversationId;
     let active = true;
 
     async function loadConversation() {
       setLoadingHistory(true);
       try {
-        const result = await getTutorConversation(activeConversationId);
+        const result = await getTutorConversation(conversationId);
         if (!active) return;
         setSubject(result.conversation.subject);
         setMessages(
