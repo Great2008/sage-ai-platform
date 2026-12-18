@@ -7,7 +7,7 @@ import {
   BookOpen, Target, ChartNoAxesCombined, ChevronRight, ArrowUpRight,
   Sparkles, Play, ClipboardCheck, RefreshCw
 } from "lucide-react";
-import { getLearnerSummary, LearnerSummary } from "@/lib/api";
+import { getLearnerSummary, type LearnerSummary } from "@/lib/api";
 
 export default function Dashboard() {
   const router = useRouter();
