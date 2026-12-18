@@ -271,3 +271,57 @@ export function getAssessmentHistory() {
     "/api/v1/assessments/history",
   );
 }
+
+
+export type AcademicReviewQuestion = {
+  id: string;
+  question: string;
+  options: Record<string, string>;
+  proposed_answer: string;
+  explanation: string;
+  review_status: string;
+};
+
+export type AcademicReviewAttempt = {
+  id: string;
+  subject: string;
+  topic: string;
+  education_level: string;
+  difficulty: string;
+  score: number;
+  total_questions: number;
+  questions: AcademicReviewQuestion[];
+  submitted_at: string;
+};
+
+export type AcademicReviewDecision = {
+  question_id: string;
+  decision: "approved" | "rejected";
+  note?: string | null;
+};
+
+export function getAcademicReviewQueue() {
+  return sageApiFetch<{ attempts: AcademicReviewAttempt[] }>(
+    "/api/v1/assessments/review-queue",
+  );
+}
+
+export function reviewLearningAssessment(input: {
+  assessmentId: string;
+  decisions: AcademicReviewDecision[];
+  notes?: string;
+}) {
+  return sageApiFetch<{
+    review: {
+      assessment_id: string;
+      evidence_status: string;
+      mastery_updated: boolean;
+      mastery_level?: number | null;
+      verified_attempts?: number;
+      message: string;
+    };
+  }>("/api/v1/assessments/" + encodeURIComponent(input.assessmentId) + "/review", {
+    method: "POST",
+    body: JSON.stringify({ decisions: input.decisions, notes: input.notes }),
+  });
+}
