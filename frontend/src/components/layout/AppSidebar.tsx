@@ -1,12 +1,14 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, BookOpen, Brain, ClipboardList,
   ChartNoAxesCombined, CalendarDays, Settings,
-  Bell, X, GraduationCap, UserRound
+  Bell, X, GraduationCap, UserRound, ShieldCheck
 } from "lucide-react";
+import { getAuthenticatedProfile } from "@/lib/api";
 
 const navigation = [
   { label: "Dashboard", href: "/", Icon: LayoutDashboard },
@@ -26,6 +28,19 @@ export default function AppSidebar({
   onClose: () => void;
 }) {
   const pathname = usePathname();
+  const [isSuperadmin, setIsSuperadmin] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getAuthenticatedProfile()
+      .then((profile) => {
+        if (active) setIsSuperadmin(profile.role === "sage_superadmin");
+      })
+      .catch(() => {
+        if (active) setIsSuperadmin(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   return (
     <>
@@ -59,6 +74,19 @@ export default function AppSidebar({
             );
           })}
         </nav>
+
+        {isSuperadmin && (
+          <>
+            <div className="sage-sidebar-label">ADMINISTRATION</div>
+            <nav className="sage-sidebar-nav">
+              <Link href="/admin/academic-review" onClick={onClose}
+                className={`sage-sidebar-link ${pathname.startsWith("/admin") ? "active" : ""}`}>
+                <ShieldCheck size={19} />
+                <span>Academic Review</span>
+              </Link>
+            </nav>
+          </>
+        )}
 
         <div className="sage-sidebar-bottom">
           <div className="sage-sidebar-help">
