@@ -36,7 +36,7 @@ def upgrade() -> None:
         FROM PUBLIC;
     """)
     op.execute("""
-    DO $
+    DO $$
     DECLARE role_name text;
     BEGIN
         FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role']
@@ -49,7 +49,7 @@ def upgrade() -> None:
             END IF;
         END LOOP;
     END
-    $;
+    $$;
     """)
     # Future tables created by the migration owner must not become public by default.
     op.execute("""
@@ -57,7 +57,7 @@ def upgrade() -> None:
         REVOKE ALL ON TABLES FROM PUBLIC;
     """)
     op.execute("""
-    DO $
+    DO $$
     DECLARE role_name text;
     BEGIN
         FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role']
@@ -70,7 +70,7 @@ def upgrade() -> None:
             END IF;
         END LOOP;
     END
-    $;
+    $$;
     """)
     op.execute("GRANT USAGE ON SCHEMA public TO sage_app")
     op.execute("""
