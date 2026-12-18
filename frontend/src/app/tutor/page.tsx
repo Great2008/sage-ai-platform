@@ -1,14 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import AppShell from "@/components/layout/AppShell";
-import { sendTutorMessage, type TutorHistoryMessage } from "@/lib/api";
+import {
+  createTutorConversation,
+  getTutorConversation,
+  getTutorConversations,
+  sendTutorMessage,
+  type TutorConversation,
+} from "@/lib/api";
 
-type Message = { id: number; role: "tutor" | "student"; text: string; time: string };
+type Message = {
+  id: string;
+  role: "tutor" | "student";
+  text: string;
+  time: string;
+};
 
 const starterMessages: Message[] = [{
-  id: 1, role: "tutor",
+  id: "welcome",
+  role: "tutor",
   text: "Hello! I'm your SAGE Tutor. I can help you understand difficult ideas, practise a topic, or work through a question step by step. What would you like to learn today?",
   time: "Now",
 }];
@@ -19,28 +31,99 @@ const suggestions = [
   "Help me understand my mistakes",
 ];
 
+function formatTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Now"
+    : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function toTutorMessage(message: {
+  id: string;
+  role: "user" | "model";
+  content: string;
+  created_at: string;
+}): Message {
+  return {
+    id: message.id,
+    role: message.role === "user" ? "student" : "tutor",
+    text: message.content,
+    time: formatTime(message.created_at),
+  };
+}
+
 export default function TutorPage() {
   const [subject, setSubject] = useState("General learning");
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<Message[]>(starterMessages);
+  const [conversations, setConversations] = useState<TutorConversation[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [loadingHistory, setLoadingHistory] = useState(true);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadConversationList() {
+      try {
+        const result = await getTutorConversations();
+        if (!active) return;
+        setConversations(result.conversations);
+        if (result.conversations.length > 0) {
+          setActiveConversationId(result.conversations[0].id);
+        }
+      } catch {
+        if (active) {
+          setError("We couldn't load your saved conversations. Please refresh and try again.");
+        }
+      } finally {
+        if (active) setLoadingHistory(false);
+      }
+    }
+
+    void loadConversationList();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!activeConversationId) return;
+    let active = true;
+
+    async function loadConversation() {
+      setLoadingHistory(true);
+      try {
+        const result = await getTutorConversation(activeConversationId);
+        if (!active) return;
+        setSubject(result.conversation.subject);
+        setMessages(
+          result.messages.length > 0
+            ? result.messages.map(toTutorMessage)
+            : starterMessages,
+        );
+        setError("");
+      } catch {
+        if (active) setError("We couldn't open that conversation. Please try again.");
+      } finally {
+        if (active) setLoadingHistory(false);
+      }
+    }
+
+    void loadConversation();
+    return () => { active = false; };
+  }, [activeConversationId]);
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanDraft = draft.trim();
     if (!cleanDraft || sending) return;
 
-    const previous = messages
-      .filter((message) => message.id !== 1)
-      .map<TutorHistoryMessage>((message) => ({
-        role: message.role === "student" ? "user" : "model",
-        content: message.text,
-      }));
-
     const studentMessage: Message = {
-      id: Date.now(), role: "student", text: cleanDraft, time: "Now",
+      id: `local-${Date.now()}`,
+      role: "student",
+      text: cleanDraft,
+      time: "Now",
     };
     setMessages((current) => [...current, studentMessage]);
     setDraft("");
@@ -52,25 +135,52 @@ export default function TutorPage() {
       const result = await sendTutorMessage({
         message: cleanDraft,
         subject,
-        history: previous,
+        conversationId: activeConversationId,
       });
       setMessages((current) => [...current, {
-        id: Date.now() + 1, role: "tutor", text: result.reply, time: "Now",
+        id: `reply-${Date.now()}`,
+        role: "tutor",
+        text: result.reply,
+        time: "Now",
       }]);
+      setActiveConversationId(result.conversation_id);
+      const list = await getTutorConversations();
+      setConversations(list.conversations);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Unable to reach SAGE Tutor.";
+      const message = cause instanceof Error
+        ? cause.message
+        : "Unable to reach SAGE Tutor.";
       setError(message);
-      setMessages((current) => current.filter((item) => item.id !== studentMessage.id));
-      setDraft(cleanDraft);
+      // Keep the learner's prompt visible: the backend saves it before
+      // contacting Gemini, so it may already be safely stored.
     } finally {
       setSending(false);
     }
   }
 
-  function startNewChat() {
-    setMessages(starterMessages);
-    setNotice("Started a new conversation. Previous messages are not saved between sessions yet.");
+  async function startNewChat() {
     setError("");
+    setNotice("");
+    try {
+      const result = await createTutorConversation(subject);
+      setConversations((current) => [
+        result.conversation,
+        ...current.filter((item) => item.id !== result.conversation.id),
+      ]);
+      setActiveConversationId(result.conversation.id);
+      setMessages(starterMessages);
+      setDraft("");
+      setNotice("Your new conversation is ready. Previous conversations are saved in your history.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to start a new conversation.");
+    }
+  }
+
+  function chooseConversation(conversationId: string) {
+    if (conversationId === activeConversationId) return;
+    setActiveConversationId(conversationId);
+    setError("");
+    setNotice("");
   }
 
   function chooseSuggestion(value: string) {
@@ -83,7 +193,7 @@ export default function TutorPage() {
       <div className="tutor-page">
         <div className="tutor-preview">
           <span>LIVE AI TUTOR</span>
-          Your messages are sent securely to SAGE's authenticated API and answered by Gemini.
+          Your messages are saved securely to your authenticated SAGE account.
         </div>
         <section className="tutor-heading">
           <div>
@@ -97,14 +207,30 @@ export default function TutorPage() {
           <aside className="tutor-history">
             <div className="tutor-history-heading">
               <div><strong>Your conversations</strong><span>Pick up where you left off</span></div>
-              <button type="button" onClick={startNewChat} aria-label="Start a new conversation">＋</button>
+              <button type="button" onClick={() => void startNewChat()} aria-label="Start a new conversation">＋</button>
             </div>
-            <button type="button" className="tutor-new-chat" onClick={startNewChat}>＋ New conversation</button>
+            <button type="button" className="tutor-new-chat" onClick={() => void startNewChat()}>＋ New conversation</button>
             <div className="tutor-history-list">
-              <button type="button" className="active">
-                <span className="tutor-history-icon">◷</span>
-                <span><strong>Current conversation</strong><small>This session</small></span>
-              </button>
+              {loadingHistory && conversations.length === 0 && (
+                <p className="tutor-history-empty">Loading your conversations…</p>
+              )}
+              {!loadingHistory && conversations.length === 0 && (
+                <p className="tutor-history-empty">Your saved conversations will appear here.</p>
+              )}
+              {conversations.map((conversation) => (
+                <button
+                  type="button"
+                  className={conversation.id === activeConversationId ? "active" : ""}
+                  key={conversation.id}
+                  onClick={() => chooseConversation(conversation.id)}
+                >
+                  <span className="tutor-history-icon">◷</span>
+                  <span>
+                    <strong>{conversation.title}</strong>
+                    <small>{conversation.subject}</small>
+                  </span>
+                </button>
+              ))}
             </div>
             <div className="tutor-history-note">
               <span>✦</span>
@@ -129,6 +255,9 @@ export default function TutorPage() {
             </div>
             <div className="tutor-messages" aria-live="polite" aria-relevant="additions">
               <div className="tutor-day-divider"><span>YOUR LEARNING SESSION</span></div>
+              {loadingHistory && activeConversationId && (
+                <p className="tutor-history-empty">Opening your conversation…</p>
+              )}
               {messages.map((message) => (
                 <div className={`tutor-message-row ${message.role}`} key={message.id}>
                   {message.role === "tutor" && <div className="tutor-message-avatar">✦</div>}
