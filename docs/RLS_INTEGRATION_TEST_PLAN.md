@@ -1,6 +1,6 @@
 # SAGE row-level security integration test plan
 
-The repository's GitHub Actions workflow runs the migration and integration checks against a fresh disposable PostgreSQL 16 service. This does not require a paid Supabase branch and never connects to the production Supabase project. For a hosted Supabase verification, use a separate disposable project/database only; do not run these checks against production learner data.
+The repository's GitHub Actions workflow runs the migration and integration checks against a fresh disposable PostgreSQL 17 service. This does not require a paid Supabase branch and never connects to the production Supabase project. For a hosted Supabase verification, use a separate disposable project/database only; do not run these checks against production learner data.
 
 The automated test creates synthetic learner data and verifies own-profile access, cross-learner profile and learning-progress isolation, cross-learner update and insert denial, prevention of application-role privilege escalation, and transaction-local identity reset after rollback. All synthetic data is rolled back.
 
