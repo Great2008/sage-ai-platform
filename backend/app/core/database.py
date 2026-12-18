@@ -2,6 +2,7 @@ import logging
 import re
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
@@ -12,12 +13,12 @@ logger = logging.getLogger(__name__)
 
 # Redact credentials if a driver includes a connection URL in its error text.
 _DATABASE_CREDENTIALS = re.compile(
-    r"(?i)(postgres(?:ql)?(?:\+[^:/@]+)?://)[^@\s]+@"
+    r"(?i)(postgres(?:ql)?(?:\\+[^:/@]+)?://)[^@\\s]+@"
 )
 
 
 def _redact_database_error(message: str) -> str:
-    return _DATABASE_CREDENTIALS.sub(r"\1[REDACTED]@", message)
+    return _DATABASE_CREDENTIALS.sub(r"\\1[REDACTED]@", message)
 
 
 class Base(DeclarativeBase):
@@ -65,8 +66,22 @@ def initialize_database():
     if engine is not None:
         return engine
 
+    # SQLAlchemy URL query values are strings. Psycopg requires
+    # prepare_threshold to be an integer, so pass it through connect_args.
+    database_url = make_url(_application_database_url())
+    query = dict(database_url.query)
+    connect_args = {}
+    prepare_threshold = query.pop("prepare_threshold", None)
+    if prepare_threshold is not None:
+        try:
+            connect_args["prepare_threshold"] = int(prepare_threshold)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("prepare_threshold must be an integer.") from exc
+        database_url = database_url.set(query=query)
+
     engine = create_engine(
-        _application_database_url(),
+        database_url,
+        connect_args=connect_args,
         pool_pre_ping=True,
         pool_recycle=300,
     )
