@@ -73,7 +73,7 @@ export default function ProgressPage() {
         <section className="progress-panel">
           <h2>Complete your learner profile</h2>
           <p>Your learning progress will appear here after your learner profile is set up and you begin recording assessment evidence.</p>
-          <Link href="/settings">Go to profile settings <ArrowRight size={15}/></Link>
+          <Link href="/student-profile">Go to profile settings <ArrowRight size={15}/></Link>
         </section>
       )}
 
