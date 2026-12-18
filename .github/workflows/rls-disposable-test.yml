@@ -74,36 +74,46 @@ jobs:
           python -m alembic -c alembic.ini upgrade head
 
       - name: Verify public API roles have no direct table privileges
+        shell: bash
         run: |
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
-          DECLARE table_name text;
-          DECLARE role_name text;
-          BEGIN
-            FOREACH table_name IN ARRAY ARRAY[
+          violations=$(psql "$DATABASE_URL" -At -F ' ' -c "
+            SELECT role_name, table_name
+            FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS roles(role_name)
+            CROSS JOIN unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
               'learning_progress', 'alembic_version'
-            ] LOOP
-              IF NOT (SELECT relrowsecurity FROM pg_class
-                      WHERE oid = format('public.%I', table_name)::regclass) THEN
-                RAISE EXCEPTION 'RLS is not enabled on %', table_name;
-              END IF;
-              FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role']
-              LOOP
-                IF has_table_privilege(role_name, format('public.%I', table_name), 'SELECT')
-                   OR has_table_privilege(role_name, format('public.%I', table_name), 'INSERT')
-                   OR has_table_privilege(role_name, format('public.%I', table_name), 'UPDATE')
-                   OR has_table_privilege(role_name, format('public.%I', table_name), 'DELETE')
-                   OR has_table_privilege(role_name, format('public.%I', table_name), 'TRUNCATE')
-                   OR has_table_privilege(role_name, format('public.%I', table_name), 'REFERENCES')
-                   OR has_table_privilege(role_name, format('public.%I', table_name), 'TRIGGER') THEN
-                  RAISE EXCEPTION 'Unexpected direct table privilege for % on %', role_name, table_name;
-                END IF;
-              END LOOP;
-            END LOOP;
-          END
-          $;
-          SQL
+            ]) AS tables(table_name)
+            WHERE has_table_privilege(role_name, format('public.%I', table_name), 'SELECT')
+               OR has_table_privilege(role_name, format('public.%I', table_name), 'INSERT')
+               OR has_table_privilege(role_name, format('public.%I', table_name), 'UPDATE')
+               OR has_table_privilege(role_name, format('public.%I', table_name), 'DELETE')
+               OR has_table_privilege(role_name, format('public.%I', table_name), 'TRUNCATE')
+               OR has_table_privilege(role_name, format('public.%I', table_name), 'REFERENCES')
+               OR has_table_privilege(role_name, format('public.%I', table_name), 'TRIGGER');
+          ")
+          if [ -n "$violations" ]; then
+            echo "Unexpected direct table privileges detected:"
+            echo "$violations"
+            exit 1
+          fi
+
+          rls_disabled=$(psql "$DATABASE_URL" -At -F ' ' -c "
+            SELECT table_name
+            FROM unnest(ARRAY[
+              'institutions', 'users', 'student_profiles',
+              'learning_progress', 'alembic_version'
+            ]) AS tables(table_name)
+            WHERE NOT (
+              SELECT relrowsecurity
+              FROM pg_class
+              WHERE oid = format('public.%I', table_name)::regclass
+            );
+          ")
+          if [ -n "$rls_disabled" ]; then
+            echo "RLS is not enabled on:"
+            echo "$rls_disabled"
+            exit 1
+          fi
 
       - name: Create restricted login role for integration test
         run: |
