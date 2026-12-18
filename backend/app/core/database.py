@@ -1,3 +1,6 @@
+import logging
+import re
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
@@ -5,6 +8,16 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from app.core.config import get_settings
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
+
+# Redact credentials if a driver includes a connection URL in its error text.
+_DATABASE_CREDENTIALS = re.compile(
+    r"(?i)(postgres(?:ql)?(?:\\+[^:/@]+)?://)[^@\\s]+@"
+)
+
+
+def _redact_database_error(message: str) -> str:
+    return _DATABASE_CREDENTIALS.sub(r"\\1[REDACTED]@", message)
 
 
 class Base(DeclarativeBase):
@@ -69,13 +82,22 @@ def initialize_database():
 def check_database_connection() -> bool:
     """Check connectivity without exposing connection details to API clients."""
     if engine is None:
+        logger.error("Database connectivity check skipped: engine is not initialized.")
         return False
 
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
         return True
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        # Log a useful driver error for Vercel Runtime Logs while keeping
+        # connection credentials out of the log output and API response.
+        safe_error = _redact_database_error(str(exc))
+        logger.error(
+            "Database connectivity check failed (%s): %s",
+            type(exc).__name__,
+            safe_error,
+        )
         return False
 
 
