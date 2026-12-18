@@ -4,7 +4,8 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "backend/**"\n      - "alembic/**"
+      - "backend/**"
+      - "alembic/**"
       - "frontend/**"
       - ".github/workflows/backend-frontend-validation.yml"
 
