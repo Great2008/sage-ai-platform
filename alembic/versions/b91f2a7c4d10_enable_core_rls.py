@@ -28,6 +28,50 @@ def upgrade() -> None:
     $$;
     """)
     op.execute("ALTER ROLE sage_app NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS")
+    # Remove the broad table privileges present on existing Supabase projects.
+    # RLS does not protect TRUNCATE, so revoke every direct privilege first.
+    op.execute("""
+        REVOKE ALL PRIVILEGES ON TABLE
+            institutions, users, student_profiles, learning_progress, alembic_version
+        FROM PUBLIC;
+    """)
+    op.execute("""
+    DO $
+    DECLARE role_name text;
+    BEGIN
+        FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role']
+        LOOP
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+                EXECUTE format(
+                    'REVOKE ALL PRIVILEGES ON TABLE institutions, users, student_profiles, learning_progress, alembic_version FROM %I',
+                    role_name
+                );
+            END IF;
+        END LOOP;
+    END
+    $;
+    """)
+    # Future tables created by the migration owner must not become public by default.
+    op.execute("""
+        ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+        REVOKE ALL ON TABLES FROM PUBLIC;
+    """)
+    op.execute("""
+    DO $
+    DECLARE role_name text;
+    BEGIN
+        FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role']
+        LOOP
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+                EXECUTE format(
+                    'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM %I',
+                    role_name
+                );
+            END IF;
+        END LOOP;
+    END
+    $;
+    """)
     op.execute("GRANT USAGE ON SCHEMA public TO sage_app")
     op.execute("""
         GRANT SELECT ON institutions TO sage_app;
@@ -39,7 +83,7 @@ def upgrade() -> None:
 
     # RLS is enabled (not forced) so the migration owner can perform
     # controlled schema changes. sage_app itself is explicitly NOBYPASSRLS.
-    for table in ("institutions", "users", "student_profiles", "learning_progress"):
+    for table in ("institutions", "users", "student_profiles", "learning_progress", "alembic_version"):
         op.execute(f'ALTER TABLE {table} ENABLE ROW LEVEL SECURITY')
 
     op.execute("""
