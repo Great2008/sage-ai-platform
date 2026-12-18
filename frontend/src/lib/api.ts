@@ -370,3 +370,54 @@ export type LearnerSummary = {
 export function getLearnerSummary() {
   return sageApiFetch<LearnerSummary>("/api/v1/learner/summary");
 }
+
+
+export type StudySession = {
+  id: string;
+  title: string;
+  subject: string;
+  scheduled_date: string;
+  start_time: string;
+  duration_minutes: number;
+  status: "planned" | "completed";
+  created_at: string;
+  updated_at: string;
+};
+
+export type StudySessionInput = {
+  title: string;
+  subject: string;
+  scheduled_date: string;
+  start_time: string;
+  duration_minutes: number;
+};
+
+export function getStudySessions(startDate?: string, endDate?: string) {
+  const params = new URLSearchParams();
+  if (startDate) params.set("start_date", startDate);
+  if (endDate) params.set("end_date", endDate);
+  const query = params.toString();
+  return sageApiFetch<{ sessions: StudySession[] }>(
+    `/api/v1/planner${query ? `?${query}` : ""}`,
+  );
+}
+
+export function createStudySession(input: StudySessionInput) {
+  return sageApiFetch<{ session: StudySession }>("/api/v1/planner", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateStudySession(id: string, status: StudySession["status"]) {
+  return sageApiFetch<{ session: StudySession }>(
+    `/api/v1/planner/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify({ status }) },
+  );
+}
+
+export function deleteStudySession(id: string) {
+  return sageApiFetch<void>(`/api/v1/planner/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
