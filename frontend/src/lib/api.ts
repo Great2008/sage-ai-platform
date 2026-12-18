@@ -88,26 +88,61 @@ export function getSageReadiness() {
 }
 
 
-export type TutorHistoryMessage = {
+export type TutorConversation = {
+  id: string;
+  title: string;
+  subject: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TutorConversationMessage = {
+  id: string;
   role: "user" | "model";
   content: string;
+  created_at: string;
 };
 
 export type TutorChatResponse = {
+  conversation_id: string;
   reply: string;
   subject: string;
   authenticated: boolean;
   learner_id: string;
 };
 
+export function getTutorConversations() {
+  return sageApiFetch<{ conversations: TutorConversation[] }>(
+    "/api/v1/tutor/conversations",
+  );
+}
+
+export function getTutorConversation(conversationId: string) {
+  return sageApiFetch<{
+    conversation: TutorConversation;
+    messages: TutorConversationMessage[];
+  }>(`/api/v1/tutor/conversations/${encodeURIComponent(conversationId)}`);
+}
+
+export function createTutorConversation(subject: string) {
+  return sageApiFetch<{ conversation: TutorConversation }>(
+    "/api/v1/tutor/conversations",
+    { method: "POST", body: JSON.stringify({ subject }) },
+  );
+}
+
 export function sendTutorMessage(input: {
   message: string;
   subject: string;
-  history: TutorHistoryMessage[];
+  conversationId?: string | null;
 }) {
   return sageApiFetch<TutorChatResponse>("/api/v1/tutor/chat", {
     method: "POST",
-    body: JSON.stringify(input),
+    body: JSON.stringify({
+      message: input.message,
+      subject: input.subject,
+      conversation_id: input.conversationId ?? null,
+    }),
   });
 }
 
