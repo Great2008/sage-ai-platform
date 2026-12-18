@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -89,7 +89,8 @@ jobs:
                OR has_table_privilege(role_name, format('public.%I', table_name), 'DELETE')
                OR has_table_privilege(role_name, format('public.%I', table_name), 'TRUNCATE')
                OR has_table_privilege(role_name, format('public.%I', table_name), 'REFERENCES')
-               OR has_table_privilege(role_name, format('public.%I', table_name), 'TRIGGER');
+               OR has_table_privilege(role_name, format('public.%I', table_name), 'TRIGGER')
+               OR has_table_privilege(role_name, format('public.%I', table_name), 'MAINTAIN');
           ")
           if [ -n "$violations" ]; then
             echo "Unexpected direct table privileges detected:"
