@@ -33,10 +33,6 @@ def upgrade() -> None:
         sa.UniqueConstraint("attempt_id", name="uq_assessment_review_event_attempt"),
     )
     op.create_index(
-        "ix_assessment_review_events_attempt_id",
-        "assessment_review_events", ["attempt_id"]
-    )
-    op.create_index(
         "ix_assessment_review_events_reviewer_auth_user_id",
         "assessment_review_events", ["reviewer_auth_user_id"]
     )
