@@ -15,6 +15,18 @@ engine = None
 SessionLocal = None
 
 
+def _sanitize_connection_url(value: str) -> str:
+    """Remove accidental wrapping whitespace/quotes without changing URL encoding."""
+    url = value.strip()
+
+    # Dashboard copy/paste can sometimes include a pair of wrapping quotes.
+    # Remove only a matching outer pair; never URL-decode credentials here.
+    if len(url) >= 2 and url[0] == url[-1] and url[0] in {"'", '"'}:
+        url = url[1:-1].strip()
+
+    return url
+
+
 def _application_database_url() -> str:
     """Return only the least-privilege application connection string."""
     if not settings.SAGE_APP_DATABASE_URL:
@@ -23,7 +35,8 @@ def _application_database_url() -> str:
             "The migration DATABASE_URL must not be used by the application."
         )
 
-    url = settings.SAGE_APP_DATABASE_URL
+    url = _sanitize_connection_url(settings.SAGE_APP_DATABASE_URL)
+
     # psycopg v3 is installed by backend/requirements.txt.
     if url.startswith("postgres://"):
         url = "postgresql+psycopg://" + url[len("postgres://"):]
