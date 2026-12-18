@@ -325,3 +325,47 @@ export function reviewLearningAssessment(input: {
     body: JSON.stringify({ decisions: input.decisions, notes: input.notes }),
   });
 }
+
+
+export type LearnerSummaryTopic = {
+  name: string;
+  mastery: number;
+  status: string;
+  updated_at: string | null;
+};
+
+export type LearnerSummarySubject = {
+  name: string;
+  tracked_topics: number;
+  mastered_topics: number;
+  average_mastery: number;
+  topics: LearnerSummaryTopic[];
+};
+
+export type LearnerSummaryActivity = {
+  id: string;
+  type: "assessment" | "topic";
+  title: string;
+  detail: string;
+  occurred_at: string;
+  score: number | null;
+};
+
+export type LearnerSummary = {
+  profile_required: boolean;
+  summary: {
+    tracked_topics: number;
+    mastered_topics: number;
+    average_mastery: number | null;
+    assessment_attempts: number;
+    submitted_assessments: number;
+    average_assessment_score: number | null;
+    pending_reviews: number;
+  };
+  subjects: LearnerSummarySubject[];
+  recent_activity: LearnerSummaryActivity[];
+};
+
+export function getLearnerSummary() {
+  return sageApiFetch<LearnerSummary>("/api/v1/learner/summary");
+}
