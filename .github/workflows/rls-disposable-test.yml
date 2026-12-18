@@ -125,7 +125,8 @@ jobs:
             SELECT table_name
             FROM unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'alembic_version'
+              'learning_progress', 'tutor_conversations', 'tutor_messages',
+              'alembic_version'
             ]) AS tables(table_name)
             WHERE NOT (
               SELECT relrowsecurity
