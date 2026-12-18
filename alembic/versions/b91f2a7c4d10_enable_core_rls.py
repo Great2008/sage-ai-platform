@@ -28,7 +28,7 @@ def upgrade() -> None:
     $$;
     """)
     op.execute("ALTER ROLE sage_app NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS")
-    # Remove the broad table privileges present on existing Supabase projects.
+    # Remove broad privileges from the existing SAGE core tables only.
     # RLS does not protect TRUNCATE, so revoke every direct privilege first.
     op.execute("""
         REVOKE ALL PRIVILEGES ON TABLE
@@ -52,7 +52,7 @@ def upgrade() -> None:
     $$;
     """)
     # Table-level REVOKE does not remove separately granted column privileges.
-    # Use Alembic's connection and identifier quoting instead of a dynamic DO block.
+    # Revoke those grants on the same five protected tables only.
     bind = op.get_bind()
     preparer = bind.dialect.identifier_preparer
     protected_tables = (
@@ -81,27 +81,10 @@ def upgrade() -> None:
                     f'REVOKE ALL PRIVILEGES ({quoted_column}) '
                     f'ON TABLE public.{quoted_table} FROM {grantee}'
                 )
-    # Future tables created by the migration owner must not become public by default.
-    op.execute("""
-        ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-        REVOKE ALL ON TABLES FROM PUBLIC;
-    """)
-    op.execute("""
-    DO $$
-    DECLARE role_name text;
-    BEGIN
-        FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role']
-        LOOP
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
-                EXECUTE format(
-                    'ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM %I',
-                    role_name
-                );
-            END IF;
-        END LOOP;
-    END
-    $$;
-    """)
+
+    # Intentionally do not alter schema-wide default privileges. Future SAGE
+    # tables must receive explicit, reviewed grants and RLS policies in their
+    # own migrations; unrelated public-schema tables remain unaffected.
     op.execute("GRANT USAGE ON SCHEMA public TO sage_app")
     op.execute("""
         GRANT SELECT ON institutions TO sage_app;
