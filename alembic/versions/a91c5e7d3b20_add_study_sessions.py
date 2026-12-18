@@ -1,7 +1,7 @@
 """Add owner-scoped persistent study planner sessions.
 
 Revision ID: a91c5e7d3b20
-Revises: f6b8d2a4c901
+Revises: a72d9e4c61b8
 Create Date: 2026-12-18
 """
 from typing import Sequence, Union
@@ -10,7 +10,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "a91c5e7d3b20"
-down_revision: Union[str, Sequence[str], None] = "f6b8d2a4c901"
+down_revision: Union[str, Sequence[str], None] = "a72d9e4c61b8"
 branch_labels = None
 depends_on = None
 
