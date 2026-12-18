@@ -1,10 +1,12 @@
 name: SAGE code validation
+# Keep this workflow path-triggered for backend, migration, and frontend changes.
 
 on:
   pull_request:
     branches: [main]
     paths:
       - "backend/**"
+      - "alembic/**"
       - "frontend/**"
       - ".github/workflows/backend-frontend-validation.yml"
 
