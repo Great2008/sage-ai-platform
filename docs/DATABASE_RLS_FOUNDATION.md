@@ -5,6 +5,7 @@
 - Adds an additive Alembic revision that enables row-level security (RLS) on the existing `institutions`, `users`, `student_profiles`, and `learning_progress` tables.
 - Creates a restricted, non-login PostgreSQL group role named `sage_app`. It is not a superuser and cannot bypass RLS.
 - Limits the application role's table and column privileges. In particular, it cannot change a user's role or institution assignment.
+- Removes existing table-level and column-level grants from the Supabase API roles and PUBLIC on the protected core tables; CI checks both privilege types.
 - Adds transaction-local binding of the verified Supabase Auth user ID through `get_authenticated_db`. RLS policies use that value to limit reads and writes to the authenticated learner's records.
 - Does not edit or replace the original core-table migration.
 
