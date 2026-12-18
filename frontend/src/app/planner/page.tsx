@@ -38,7 +38,10 @@ const toTask = (session: StudySession): Task => ({
 });
 
 export default function PlannerPage() {
-  const [tasks, setTasks] = useState<Task[]>([]);\n  const [loading, setLoading] = useState(true);\n  const [saving, setSaving] = useState(false);\n  const [error, setError] = useState("");
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState(dateKey(today));
   const [showForm, setShowForm] = useState(false);
@@ -120,7 +123,9 @@ export default function PlannerPage() {
   return (
     <AppShell title="Study Planner">
       <div className="planner-page">
-        <div className="planner-preview"><Sparkles size={15} /><span><strong>Saved study plan</strong> — your sessions are stored in your SAGE account and available when you sign in on another device.</span></div>\n        {loading && <div className="planner-empty" role="status">Loading your saved study plan…</div>}\n        {error && <div className="planner-empty" role="alert">{error}</div>}
+        <div className="planner-preview"><Sparkles size={15} /><span><strong>Saved study plan</strong> — your sessions are stored in your SAGE account and available when you sign in on another device.</span></div>
+        {loading && <div className="planner-empty" role="status">Loading your saved study plan…</div>}
+        {error && <div className="planner-empty" role="alert">{error}</div>}
 
         <section className="planner-hero">
           <div className="planner-hero-copy">
