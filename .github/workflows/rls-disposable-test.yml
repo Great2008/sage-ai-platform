@@ -97,6 +97,28 @@ jobs:
             exit 1
           fi
 
+          column_violations=$(psql "$DATABASE_URL" -At -F ' ' -c "
+            SELECT roles.role_name, columns.table_name, columns.column_name, privileges.privilege_name
+            FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS roles(role_name)
+            CROSS JOIN information_schema.columns AS columns
+            CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) AS privileges(privilege_name)
+            WHERE columns.table_schema = 'public'
+              AND columns.table_name IN (
+                'institutions', 'users', 'student_profiles',
+                'learning_progress', 'alembic_version'
+              )
+              AND has_column_privilege(
+                roles.role_name,
+                format('public.%I', columns.table_name),
+                columns.column_name,
+                privileges.privilege_name
+              );
+          ")
+          if [ -n "$column_violations" ]; then
+            echo "Unexpected column-level privileges detected:"
+            echo "$column_violations"
+            exit 1
+          fi
           rls_disabled=$(psql "$DATABASE_URL" -At -F ' ' -c "
             SELECT table_name
             FROM unnest(ARRAY[
