@@ -56,8 +56,50 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
+      - name: Create Supabase-like API roles
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN NOBYPASSRLS;
+          CREATE ROLE authenticated NOLOGIN NOBYPASSRLS;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+          -- Reproduce the broad legacy grants discovered in the hosted project.
+          GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+          SQL
+
       - name: Apply migrations to disposable PostgreSQL
         run: python -m alembic -c alembic.ini upgrade head
+
+      - name: Verify public API roles have no direct table privileges
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $
+          DECLARE table_name text;
+          DECLARE role_name text;
+          BEGIN
+            FOREACH table_name IN ARRAY ARRAY[
+              'institutions', 'users', 'student_profiles',
+              'learning_progress', 'alembic_version'
+            ] LOOP
+              IF NOT (SELECT relrowsecurity FROM pg_class
+                      WHERE oid = format('public.%I', table_name)::regclass) THEN
+                RAISE EXCEPTION 'RLS is not enabled on %', table_name;
+              END IF;
+              FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role']
+              LOOP
+                IF has_table_privilege(role_name, format('public.%I', table_name), 'SELECT')
+                   OR has_table_privilege(role_name, format('public.%I', table_name), 'INSERT')
+                   OR has_table_privilege(role_name, format('public.%I', table_name), 'UPDATE')
+                   OR has_table_privilege(role_name, format('public.%I', table_name), 'DELETE')
+                   OR has_table_privilege(role_name, format('public.%I', table_name), 'TRUNCATE')
+                   OR has_table_privilege(role_name, format('public.%I', table_name), 'REFERENCES')
+                   OR has_table_privilege(role_name, format('public.%I', table_name), 'TRIGGER') THEN
+                  RAISE EXCEPTION 'Unexpected direct table privilege for % on %', role_name, table_name;
+                END IF;
+              END LOOP;
+            END LOOP;
+          END
+          $;
+          SQL
 
       - name: Create restricted login role for integration test
         run: |
