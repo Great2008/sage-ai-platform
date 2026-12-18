@@ -352,6 +352,7 @@ export type LearnerSummaryActivity = {
 };
 
 export type LearnerSummary = {
+  learner_name?: string;
   profile_required: boolean;
   summary: {
     tracked_topics: number;
