@@ -8,6 +8,7 @@ import {
   getTutorConversation,
   getTutorConversations,
   sendTutorMessage,
+  SageApiError,
   type TutorConversation,
 } from "@/lib/api";
 
@@ -151,8 +152,21 @@ export default function TutorPage() {
         ? cause.message
         : "Unable to reach SAGE Tutor.";
       setError(message);
-      // Keep the learner's prompt visible: the backend saves it before
-      // contacting Gemini, so it may already be safely stored.
+      // The backend returns the conversation ID when Gemini fails after the
+      // learner's prompt has already been saved.
+      if (cause instanceof SageApiError && cause.detail && typeof cause.detail === "object") {
+        const savedId = (cause.detail as { conversation_id?: unknown }).conversation_id;
+        if (typeof savedId === "string") {
+          setActiveConversationId(savedId);
+          try {
+            const list = await getTutorConversations();
+            setConversations(list.conversations);
+          } catch {
+            // The saved prompt will still be available on the next refresh.
+          }
+        }
+      }
+      // Keep the learner's prompt visible because it has been persisted.
     } finally {
       setSending(false);
     }
@@ -207,9 +221,9 @@ export default function TutorPage() {
           <aside className="tutor-history">
             <div className="tutor-history-heading">
               <div><strong>Your conversations</strong><span>Pick up where you left off</span></div>
-              <button type="button" onClick={() => void startNewChat()} aria-label="Start a new conversation">＋</button>
+              <button type="button" onClick={() => void startNewChat()} disabled={sending} aria-label="Start a new conversation">＋</button>
             </div>
-            <button type="button" className="tutor-new-chat" onClick={() => void startNewChat()}>＋ New conversation</button>
+            <button type="button" className="tutor-new-chat" onClick={() => void startNewChat()} disabled={sending}>＋ New conversation</button>
             <div className="tutor-history-list">
               {loadingHistory && conversations.length === 0 && (
                 <p className="tutor-history-empty">Loading your conversations…</p>
@@ -220,6 +234,7 @@ export default function TutorPage() {
               {conversations.map((conversation) => (
                 <button
                   type="button"
+                  disabled={sending}
                   className={conversation.id === activeConversationId ? "active" : ""}
                   key={conversation.id}
                   onClick={() => chooseConversation(conversation.id)}
