@@ -52,39 +52,35 @@ def upgrade() -> None:
     $$;
     """)
     # Table-level REVOKE does not remove separately granted column privileges.
-    # Remove those too (the hosted database currently has REFERENCES grants).
-    op.execute("""
-    DO $
-    DECLARE table_name text; role_name text; column_name text;
-    BEGIN
-        FOREACH table_name IN ARRAY ARRAY[
-            'institutions', 'users', 'student_profiles',
-            'learning_progress', 'alembic_version'
-        ] LOOP
-            FOREACH role_name IN ARRAY ARRAY[
-                'PUBLIC', 'anon', 'authenticated', 'service_role'
-            ] LOOP
-                IF role_name = 'PUBLIC' OR EXISTS (
-                    SELECT 1 FROM pg_roles WHERE rolname = role_name
-                ) THEN
-                    FOR column_name IN
-                        SELECT attname FROM pg_attribute
-                        WHERE attrelid = format('public.%I', table_name)::regclass
-                          AND attnum > 0 AND NOT attisdropped
-                    LOOP
-                        EXECUTE format(
-                            'REVOKE ALL PRIVILEGES (%I) ON TABLE public.%I FROM %s',
-                            column_name, table_name,
-                            CASE WHEN role_name = 'PUBLIC' THEN 'PUBLIC'
-                                 ELSE quote_ident(role_name) END
-                        );
-                    END LOOP;
-                END IF;
-            END LOOP;
-        END LOOP;
-    END
-    $;
-    """)
+    # Use Alembic's connection and identifier quoting instead of a dynamic DO block.
+    bind = op.get_bind()
+    preparer = bind.dialect.identifier_preparer
+    protected_tables = (
+        'institutions', 'users', 'student_profiles',
+        'learning_progress', 'alembic_version'
+    )
+    api_roles = ('anon', 'authenticated', 'service_role')
+    existing_roles = set(bind.exec_driver_sql(
+        "SELECT rolname FROM pg_roles WHERE rolname = ANY (%s)",
+        (list(api_roles),),
+    ).scalars())
+    for table_name in protected_tables:
+        quoted_table = preparer.quote(table_name)
+        columns = bind.exec_driver_sql(
+            "SELECT attname FROM pg_attribute "
+            "WHERE attrelid = to_regclass(%s) AND attnum > 0 AND NOT attisdropped",
+            (f'public.{table_name}',),
+        ).scalars().all()
+        for column_name in columns:
+            quoted_column = preparer.quote(column_name)
+            for role_name in ('PUBLIC', *api_roles):
+                if role_name != 'PUBLIC' and role_name not in existing_roles:
+                    continue
+                grantee = 'PUBLIC' if role_name == 'PUBLIC' else preparer.quote(role_name)
+                op.execute(
+                    f'REVOKE ALL PRIVILEGES ({quoted_column}) '
+                    f'ON TABLE public.{quoted_table} FROM {grantee}'
+                )
     # Future tables created by the migration owner must not become public by default.
     op.execute("""
         ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
