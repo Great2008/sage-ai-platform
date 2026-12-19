@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.core.security import get_authenticated_db
 from app.models.identity import User
-from app.models.lesson import Lesson, LessonVersion
+from app.models.lesson import Lesson, LessonVersion, LessonProgress
+from app.models.student import StudentProfile
 
 router = APIRouter()
 
@@ -305,3 +306,152 @@ def review_lesson(version_id: UUID, request: ReviewLessonRequest, db: Session = 
     db.commit()
     return {"review": {"lesson_id": str(lesson.id), "version_id": str(version.id),
                        "status": version.status, "decision": request.decision}}
+
+
+
+class SaveLessonProgressRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_section_key: str | None = Field(default=None, max_length=120)
+    completed_sections: list[str] = Field(default_factory=list, max_length=100)
+    status: str = Field(default="in_progress", pattern="^(in_progress|completed)$")
+
+
+def _student(db: Session):
+    actor = _actor(db, ("student",))
+    profile = db.query(StudentProfile).filter(StudentProfile.user_id == actor.id).one_or_none()
+    if profile is None:
+        raise HTTPException(status_code=409, detail="Complete your learner profile before starting lessons.")
+    return actor, profile
+
+
+@router.get("/library")
+def browse_lesson_library(
+    subject: str | None = None,
+    topic: str | None = None,
+    db: Session = Depends(get_authenticated_db),
+):
+    _student(db)
+    query = db.query(Lesson).filter(Lesson.is_active.is_(True))
+    if subject:
+        query = query.filter(Lesson.subject.ilike(f"%{subject.strip()}%"))
+    if topic:
+        query = query.filter(Lesson.topic.ilike(f"%{topic.strip()}%"))
+    lessons = query.order_by(desc(Lesson.updated_at)).limit(200).all()
+    result = []
+    for lesson in lessons:
+        version = db.query(LessonVersion).filter(
+            LessonVersion.lesson_id == lesson.id,
+            LessonVersion.status == "published",
+        ).order_by(desc(LessonVersion.version_number)).first()
+        if version is not None:
+            result.append(_serialize_lesson(lesson, version))
+    return {"lessons": result}
+
+
+@router.get("/library/{lesson_id}")
+def open_published_lesson(lesson_id: UUID, db: Session = Depends(get_authenticated_db)):
+    _student(db)
+    lesson = db.query(Lesson).filter(
+        Lesson.id == lesson_id, Lesson.is_active.is_(True)
+    ).one_or_none()
+    if lesson is None:
+        raise HTTPException(status_code=404, detail="Published lesson not found or access is not available.")
+    version = db.query(LessonVersion).filter(
+        LessonVersion.lesson_id == lesson.id,
+        LessonVersion.status == "published",
+    ).order_by(desc(LessonVersion.version_number)).first()
+    if version is None:
+        raise HTTPException(status_code=404, detail="Published lesson not found or access is not available.")
+    return {"lesson": _serialize_lesson(lesson, version)}
+
+
+@router.post("/library/{lesson_id}/progress")
+def save_lesson_progress(
+    lesson_id: UUID,
+    request: SaveLessonProgressRequest,
+    db: Session = Depends(get_authenticated_db),
+):
+    _, profile = _student(db)
+    lesson = db.query(Lesson).filter(
+        Lesson.id == lesson_id, Lesson.is_active.is_(True)
+    ).one_or_none()
+    if lesson is None:
+        raise HTTPException(status_code=404, detail="Published lesson not found or access is not available.")
+    version = db.query(LessonVersion).filter(
+        LessonVersion.lesson_id == lesson.id,
+        LessonVersion.status == "published",
+    ).order_by(desc(LessonVersion.version_number)).first()
+    if version is None:
+        raise HTTPException(status_code=404, detail="Published lesson not found or access is not available.")
+    section_keys = {
+        section["key"] for section in version.content.get("sections", [])
+        if isinstance(section, dict) and isinstance(section.get("key"), str)
+    }
+    supplied = set(request.completed_sections)
+    if len(supplied) != len(request.completed_sections) or not supplied.issubset(section_keys):
+        raise HTTPException(status_code=422, detail="Progress contains an unknown or duplicate lesson section.")
+    if request.current_section_key is not None and request.current_section_key not in section_keys:
+        raise HTTPException(status_code=422, detail="The current lesson section is not valid.")
+
+    progress = db.query(LessonProgress).filter(
+        LessonProgress.student_id == profile.id,
+        LessonProgress.lesson_version_id == version.id,
+    ).with_for_update().one_or_none()
+    now = datetime.now(timezone.utc)
+    if progress is None:
+        progress = LessonProgress(
+            student_id=profile.id,
+            lesson_version_id=version.id,
+            current_section_key=request.current_section_key,
+            completed_sections=sorted(supplied),
+            status=request.status,
+            last_activity_at=now,
+            completed_at=now if request.status == "completed" else None,
+        )
+        db.add(progress)
+    else:
+        progress.current_section_key = request.current_section_key
+        progress.completed_sections = sorted(supplied)
+        progress.status = request.status
+        progress.last_activity_at = now
+        progress.completed_at = now if request.status == "completed" else None
+    db.commit()
+    db.refresh(progress)
+    return {"progress": {
+        "id": str(progress.id),
+        "lesson_id": str(lesson.id),
+        "lesson_version_id": str(version.id),
+        "current_section_key": progress.current_section_key,
+        "completed_sections": progress.completed_sections,
+        "status": progress.status,
+        "last_activity_at": progress.last_activity_at,
+        "completed_at": progress.completed_at,
+        "mastery_updated": False,
+    }}
+
+
+@router.get("/progress/me")
+def list_my_lesson_progress(db: Session = Depends(get_authenticated_db)):
+    _, profile = _student(db)
+    rows = db.query(LessonProgress).filter(
+        LessonProgress.student_id == profile.id
+    ).order_by(desc(LessonProgress.last_activity_at)).limit(200).all()
+    result = []
+    for progress in rows:
+        version = db.query(LessonVersion).filter(
+            LessonVersion.id == progress.lesson_version_id
+        ).one_or_none()
+        lesson = db.query(Lesson).filter(Lesson.id == version.lesson_id).one_or_none() if version else None
+        if lesson is not None:
+            result.append({
+                "lesson": _serialize_lesson(lesson, version),
+                "progress": {
+                    "id": str(progress.id),
+                    "current_section_key": progress.current_section_key,
+                    "completed_sections": progress.completed_sections,
+                    "status": progress.status,
+                    "last_activity_at": progress.last_activity_at,
+                    "completed_at": progress.completed_at,
+                },
+            })
+    return {"items": result}
