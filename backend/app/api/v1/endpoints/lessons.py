@@ -593,6 +593,8 @@ def save_lesson_progress(
         raise HTTPException(status_code=422, detail="Progress contains an unknown or duplicate lesson section.")
     if request.current_section_key is not None and request.current_section_key not in section_keys:
         raise HTTPException(status_code=422, detail="The current lesson section is not valid.")
+    if request.status == "completed" and supplied != section_keys:
+        raise HTTPException(status_code=422, detail="Complete every lesson section before marking the lesson complete.")
 
     progress = db.query(LessonProgress).filter(
         LessonProgress.student_id == profile.id,
