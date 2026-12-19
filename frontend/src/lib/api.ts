@@ -421,3 +421,134 @@ export function deleteStudySession(id: string) {
     method: "DELETE",
   });
 }
+
+
+export type SageLessonVersion = {
+  id: string;
+  version_number: number;
+  status: "draft" | "submitted" | "changes_requested" | "approved" | "published" | "rejected" | "archived";
+  requested_publication_scope: "institution" | "platform";
+  content: { sections: Array<{ key: string; type: string; title: string; body: string; [key: string]: unknown }>; metadata?: Record<string, unknown> };
+  submitted_at: string | null;
+  published_at: string | null;
+};
+
+export type SageLesson = {
+  id: string;
+  title: string;
+  slug: string;
+  summary: string;
+  curriculum: string;
+  education_level: string;
+  subject: string;
+  topic: string;
+  subtopic: string | null;
+  learning_objectives: string[];
+  estimated_minutes: number;
+  content_source: "teacher" | "ai";
+  access_type: "free" | "subscription" | "institution";
+  publication_scope: "institution" | "platform";
+  institution_id: string | null;
+  version: SageLessonVersion | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SageLessonInput = {
+  curriculum: string;
+  education_level: string;
+  subject: string;
+  topic: string;
+  subtopic?: string | null;
+  title: string;
+  summary: string;
+  learning_objectives: string[];
+  estimated_minutes: number;
+  access_type: "free" | "subscription" | "institution";
+  content: { sections: Array<{ key: string; type: string; title: string; body: string; [key: string]: unknown }> };
+};
+
+export type GenerateSageLessonInput = Omit<SageLessonInput, "summary" | "learning_objectives" | "content"> & {
+  learning_objectives?: string[];
+};
+
+export function createSageLesson(input: SageLessonInput) {
+  return sageApiFetch<{ lesson: SageLesson }>("/api/v1/lessons/content", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
+export function generateSageLessonDraft(input: GenerateSageLessonInput) {
+  return sageApiFetch<{ lesson: SageLesson }>("/api/v1/lessons/content/generate", {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
+export function getManagedSageLessons() {
+  return sageApiFetch<{ lessons: SageLesson[] }>("/api/v1/lessons/content/mine");
+}
+
+export function createSageLessonVersion(lessonId: string, input: SageLessonInput) {
+  return sageApiFetch<{ version: SageLessonVersion }>(
+    `/api/v1/lessons/content/${encodeURIComponent(lessonId)}/versions`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function submitSageLesson(lessonId: string, publicationScope: "institution" | "platform") {
+  return sageApiFetch<{ submission: { lesson_id: string; version_id: string; status: string; publication_scope: string } }>(
+    `/api/v1/lessons/content/${encodeURIComponent(lessonId)}/submit`,
+    { method: "POST", body: JSON.stringify({ publication_scope: publicationScope }) },
+  );
+}
+
+export function getSageLessonReviewQueue() {
+  return sageApiFetch<{ lessons: SageLesson[] }>("/api/v1/lessons/review-queue");
+}
+
+export function reviewSageLesson(versionId: string, decision: "approved" | "rejected" | "changes_requested", notes?: string) {
+  return sageApiFetch<{ review: { lesson_id: string; version_id: string; status: string; decision: string } }>(
+    `/api/v1/lessons/versions/${encodeURIComponent(versionId)}/review`,
+    { method: "POST", body: JSON.stringify({ decision, notes }) },
+  );
+}
+
+export function getSageLessonLibrary(filters?: { subject?: string; topic?: string }) {
+  const params = new URLSearchParams();
+  if (filters?.subject) params.set("subject", filters.subject);
+  if (filters?.topic) params.set("topic", filters.topic);
+  const query = params.toString();
+  return sageApiFetch<{ lessons: SageLesson[] }>(
+    `/api/v1/lessons/library${query ? `?${query}` : ""}`,
+  );
+}
+
+export function getPublishedSageLesson(lessonId: string) {
+  return sageApiFetch<{ lesson: SageLesson }>(
+    `/api/v1/lessons/library/${encodeURIComponent(lessonId)}`,
+  );
+}
+
+export function saveSageLessonProgress(lessonId: string, input: {
+  current_section_key?: string | null;
+  completed_sections: string[];
+  status: "in_progress" | "completed";
+}) {
+  return sageApiFetch<{ progress: {
+    id: string; lesson_id: string; lesson_version_id: string;
+    current_section_key: string | null; completed_sections: string[];
+    status: "in_progress" | "completed"; mastery_updated: false;
+  } }>(`/api/v1/lessons/library/${encodeURIComponent(lessonId)}/progress`, {
+    method: "POST", body: JSON.stringify(input),
+  });
+}
+
+export function getMySageLessonProgress() {
+  return sageApiFetch<{ items: Array<{
+    lesson: SageLesson;
+    progress: {
+      id: string; lesson_version_id: string; current_section_key: string | null; completed_sections: string[];
+      status: "in_progress" | "completed"; last_activity_at: string; completed_at: string | null;
+    };
+  }> }>("/api/v1/lessons/progress/me");
+}

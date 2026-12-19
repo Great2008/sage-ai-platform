@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, BookOpen, Brain, ClipboardList,
   ChartNoAxesCombined, CalendarDays, Settings,
-  Bell, X, GraduationCap, UserRound, ShieldCheck
+  Bell, X, GraduationCap, UserRound, ShieldCheck, FilePenLine
 } from "lucide-react";
 import { getAuthenticatedProfile } from "@/lib/api";
 
@@ -28,16 +28,16 @@ export default function AppSidebar({
   onClose: () => void;
 }) {
   const pathname = usePathname();
-  const [isSuperadmin, setIsSuperadmin] = useState(false);
+  const [role, setRole] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     getAuthenticatedProfile()
       .then((profile) => {
-        if (active) setIsSuperadmin(profile.role === "sage_superadmin");
+        if (active) setRole(profile.role);
       })
       .catch(() => {
-        if (active) setIsSuperadmin(false);
+        if (active) setRole(null);
       });
     return () => { active = false; };
   }, []);
@@ -75,15 +75,35 @@ export default function AppSidebar({
           })}
         </nav>
 
-        {isSuperadmin && (
+        {(role === "teacher" || role === "institution_admin" || role === "sage_superadmin") && (
           <>
-            <div className="sage-sidebar-label">ADMINISTRATION</div>
+            <div className="sage-sidebar-label">TEACHING</div>
             <nav className="sage-sidebar-nav">
-              <Link href="/admin/academic-review" onClick={onClose}
-                className={`sage-sidebar-link ${pathname.startsWith("/admin") ? "active" : ""}`}>
-                <ShieldCheck size={19} />
-                <span>Academic Review</span>
+              <Link href="/teacher/content" onClick={onClose}
+                className={`sage-sidebar-link ${pathname.startsWith("/teacher/content") ? "active" : ""}`}>
+                <FilePenLine size={19} />
+                <span>Content Studio</span>
               </Link>
+            </nav>
+          </>
+        )}
+
+        {(role === "institution_admin" || role === "sage_superadmin") && (
+          <>
+            <div className="sage-sidebar-label">ACADEMIC GOVERNANCE</div>
+            <nav className="sage-sidebar-nav">
+              <Link href="/admin/lesson-review" onClick={onClose}
+                className={`sage-sidebar-link ${pathname.startsWith("/admin/lesson-review") ? "active" : ""}`}>
+                <BookOpen size={19} />
+                <span>Lesson Review</span>
+              </Link>
+              {role === "sage_superadmin" && (
+                <Link href="/admin/academic-review" onClick={onClose}
+                  className={`sage-sidebar-link ${pathname.startsWith("/admin/academic-review") ? "active" : ""}`}>
+                  <ShieldCheck size={19} />
+                  <span>Assessment Review</span>
+                </Link>
+              )}
             </nav>
           </>
         )}

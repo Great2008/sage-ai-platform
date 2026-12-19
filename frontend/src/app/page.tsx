@@ -7,13 +7,14 @@ import {
   BookOpen, Target, ChartNoAxesCombined, ChevronRight, ArrowUpRight,
   Sparkles, Play, ClipboardCheck, RefreshCw
 } from "lucide-react";
-import { getLearnerSummary, type LearnerSummary } from "@/lib/api";
+import { getLearnerSummary, getMySageLessonProgress, type LearnerSummary } from "@/lib/api";
 
 export default function Dashboard() {
   const router = useRouter();
   const [data, setData] = useState<LearnerSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [lessonActivity, setLessonActivity] = useState<Awaited<ReturnType<typeof getMySageLessonProgress>>["items"]>([]);
 
   useEffect(() => {
     let active = true;
@@ -23,6 +24,9 @@ export default function Dashboard() {
         if (active) setError(err instanceof Error ? err.message : "We couldn't load your learning records.");
       })
       .finally(() => { if (active) setLoading(false); });
+    getMySageLessonProgress()
+      .then((result) => { if (active) setLessonActivity(result.items); })
+      .catch(() => { if (active) setLessonActivity([]); });
     return () => { active = false; };
   }, []);
 
@@ -110,6 +114,11 @@ export default function Dashboard() {
               <p className="goal-message">{summary.pending_reviews} assessment{summary.pending_reviews === 1 ? "" : "s"} awaiting academic review.</p>
               <button onClick={() => router.push("/assessments")}>View assessments <ArrowUpRight size={15}/></button>
             </article>
+          </section>
+
+          <section className="panel" style={{ marginTop: 22 }}>
+            <div className="panel-heading"><div><h3>Structured lesson activity</h3><p>Your saved lesson progress and resumable learning.</p></div><button onClick={() => router.push("/learning/lessons")}>Browse lessons <ArrowUpRight size={15}/></button></div>
+            {lessonActivity.length === 0 ? <p>No structured lesson activity yet. Browse the lesson library to begin a guided learning journey.</p> : lessonActivity.slice(0, 5).map(({ lesson, progress }) => <div className="activity" key={progress.id}><div className="activity-icon"><BookOpen size={18}/></div><div><strong>{lesson.title}</strong><p>{lesson.subject} · {lesson.topic} · {progress.status === "completed" ? "Completed" : "In progress"} · {progress.completed_sections.length} sections completed</p></div><button onClick={() => router.push(`/learning/lessons/${lesson.id}`)}>{progress.status === "completed" ? "Review" : "Resume"} <ArrowUpRight size={14}/></button></div>)}
           </section>
 
           <section className="columns lower">
