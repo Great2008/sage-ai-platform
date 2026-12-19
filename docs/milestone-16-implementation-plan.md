@@ -56,3 +56,25 @@ The current planner page already appends the API-confirmed create response and a
 - Student completion requires all lesson section keys to be marked complete. This remains activity only and never updates mastery.
 - Subscription access is represented by lesson access grants. Payment processing and subscription lifecycle integration are not part of this slice.
 - Study Planner create/update/delete already apply confirmed API responses to frontend state in the inspected main-branch page. The remaining refresh-only report needs a reproducible failing scenario before changing that code.
+
+
+## Delivery checklist
+
+- [x] Teacher-authored and AI-generated lesson drafts.
+- [x] Draft editing creates a new immutable version rather than overwriting published content.
+- [x] AI lesson activities are validated by the same server-side content rules as teacher-authored lessons.
+- [x] Institution-scoped and platform-wide review authority is enforced in the API.
+- [x] Student lesson access is publication- and entitlement-aware.
+- [x] Student progress resumes against the exact published lesson version.
+- [x] Examples, guided practice and comprehension checks render in the lesson reader.
+- [x] Tutor handoff carries the active lesson section as bounded reference context.
+- [x] Dashboard shows saved lesson progress and resume actions.
+- [x] Study Planner local state reflects confirmed create, completion and delete responses; saving also navigates to the correct calendar week.
+- [x] RLS integration workflow checks cross-learner lesson-progress isolation and prevents students from reading unpublished lesson drafts.
+
+### Release caveats
+
+- This PR does not apply production migrations or deploy either Vercel project.
+- Before production migration work, reconcile the hosted `public.alembic_version` value with the repository's Alembic chain and inspect the actual hosted schema. Do not blindly stamp the revision.
+- Subscription access grants are an integration seam; payment/billing automation is not part of this milestone.
+- Live production verification of lesson creation, review, entitlement and learner progress remains a post-deployment acceptance step.
