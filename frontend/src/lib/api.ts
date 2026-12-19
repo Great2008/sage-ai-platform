@@ -547,7 +547,7 @@ export function getMySageLessonProgress() {
   return sageApiFetch<{ items: Array<{
     lesson: SageLesson;
     progress: {
-      id: string; current_section_key: string | null; completed_sections: string[];
+      id: string; lesson_version_id: string; current_section_key: string | null; completed_sections: string[];
       status: "in_progress" | "completed"; last_activity_at: string; completed_at: string | null;
     };
   }> }>("/api/v1/lessons/progress/me");
