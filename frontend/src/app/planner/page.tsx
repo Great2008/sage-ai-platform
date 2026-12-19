@@ -92,7 +92,14 @@ export default function PlannerPage() {
         title: title.trim(), subject: subject.trim(), scheduled_date: formDate,
         start_time: start, duration_minutes: Number(duration),
       });
-      setTasks((current) => [...current, toTask(result.session)]);
+      setTasks((current) => [
+        ...current.filter((item) => item.id !== result.session.id),
+        toTask(result.session),
+      ]);
+      const target = new Date(`${formDate}T12:00:00`);
+      const targetMonday = new Date(target.getFullYear(), target.getMonth(), target.getDate() - ((target.getDay() + 6) % 7));
+      const todayMonday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() + 6) % 7));
+      setWeekOffset(Math.round((targetMonday.getTime() - todayMonday.getTime()) / (7 * 24 * 60 * 60 * 1000)));
       setSelectedDate(formDate);
       setSuccessMessage("Your study session has been saved to your planner.");
       setTitle("");
