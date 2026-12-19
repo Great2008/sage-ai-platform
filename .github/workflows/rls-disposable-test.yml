@@ -215,6 +215,15 @@ jobs:
             'published', 'platform', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', now()
           );
 
+          INSERT INTO lesson_versions (
+            id, lesson_id, version_number, content, status, requested_publication_scope, created_by_user_id
+          ) VALUES (
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', 2,
+            '{"sections":[{"key":"draft","type":"explanation","title":"Draft","body":"Unpublished content"}]}'::jsonb,
+            'draft', 'platform', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
+          );
+
           SET ROLE sage_app_login;
           BEGIN;
           SELECT set_config('sage.auth_user_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
@@ -317,6 +326,14 @@ jobs:
             IF (SELECT count(*) FROM lesson_progress
                 WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4') <> 1 THEN
               RAISE EXCEPTION 'FAIL: learner A cannot read their own lesson progress';
+            END IF;
+            IF (SELECT count(*) FROM lesson_versions
+                WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: learner A cannot read published lesson content';
+            END IF;
+            IF (SELECT count(*) FROM lesson_versions
+                WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: learner A can read an unpublished lesson draft';
             END IF;
             IF (SELECT count(*) FROM tutor_conversations
                 WHERE id = '55555555-5555-4555-8555-555555555555') <> 1 THEN
