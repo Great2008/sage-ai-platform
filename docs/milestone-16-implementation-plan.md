@@ -37,3 +37,22 @@ The initial schema introduces lesson ownership, versioned JSON content, immutabl
 ## Study Planner follow-up
 
 The current planner page already appends the API-confirmed create response and applies API-confirmed update/delete responses to local state. Reproduce the reported refresh-only issue with the live workflow before changing this code; avoid replacing working state management without a failing test or confirmed reproduction.
+
+
+## First implementation slice now present in the feature branch
+
+- SQLAlchemy models: `Lesson`, `LessonVersion`, `LessonReviewEvent`, `LessonProgress`, and `LessonAccessGrant`.
+- Teacher authoring endpoints: create a manual draft, generate an AI draft, list managed lessons, create a new version and submit for review.
+- Review endpoints: institution-scoped review queue and approve/reject/request-changes decision endpoint.
+- Student endpoints: browse accessible published lessons, retrieve a published lesson, save version-specific progress and list saved progress.
+- Frontend: Content Studio, scoped lesson review queue, live lesson library and lesson reader.
+- Navigation: Content Studio for teachers/institution admins/Superadmins; lesson review for institution admins/Superadmins; assessment review remains Superadmin-only.
+
+## Important implementation boundaries
+
+- The API uses the configured Gemini model and stores AI output as a draft. It does not publish AI output.
+- Institution Admin review is restricted to their institution and institution-scoped publication. Platform-wide publication requires a SAGE Superadmin.
+- Published lesson versions are protected by a database trigger; subsequent edits require a new version.
+- Student completion requires all lesson section keys to be marked complete. This remains activity only and never updates mastery.
+- Subscription access is represented by lesson access grants. Payment processing and subscription lifecycle integration are not part of this slice.
+- Study Planner create/update/delete already apply confirmed API responses to frontend state in the inspected main-branch page. The remaining refresh-only report needs a reproducible failing scenario before changing that code.
