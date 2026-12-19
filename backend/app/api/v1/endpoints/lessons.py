@@ -1,0 +1,307 @@
+import re
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import desc
+from sqlalchemy.orm import Session
+
+from app.core.security import get_authenticated_db
+from app.models.identity import User
+from app.models.lesson import Lesson, LessonVersion
+
+router = APIRouter()
+
+
+class LessonContentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    curriculum: str = Field(min_length=2, max_length=150)
+    education_level: str = Field(min_length=2, max_length=100)
+    subject: str = Field(min_length=2, max_length=150)
+    topic: str = Field(min_length=2, max_length=200)
+    subtopic: str | None = Field(default=None, max_length=200)
+    title: str = Field(min_length=3, max_length=240)
+    summary: str = Field(min_length=10, max_length=2000)
+    learning_objectives: list[str] = Field(min_length=1, max_length=12)
+    estimated_minutes: int = Field(default=30, ge=1, le=600)
+    access_type: str = Field(default="free", pattern="^(free|subscription|institution)$")
+    content: dict
+    content_source: str = Field(default="teacher", pattern="^(teacher|ai)$")
+
+    @field_validator("learning_objectives")
+    @classmethod
+    def validate_objectives(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value]
+        if any(not item for item in cleaned):
+            raise ValueError("Learning objectives cannot be empty.")
+        return cleaned
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, value: dict) -> dict:
+        sections = value.get("sections")
+        if not isinstance(sections, list) or not sections:
+            raise ValueError("Lesson content must include at least one structured section.")
+        for section in sections:
+            if not isinstance(section, dict) or not isinstance(section.get("key"), str) or not isinstance(section.get("type"), str):
+                raise ValueError("Every lesson section must have a string key and type.")
+        return value
+
+
+class SubmitLessonRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    publication_scope: str = Field(pattern="^(institution|platform)$")
+
+
+class ReviewLessonRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: str = Field(pattern="^(approved|rejected|changes_requested)$")
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+def _actor(db: Session, allowed_roles: tuple[str, ...]) -> User:
+    auth_user_id = UUID(str(db.info["sage_claims"]["sub"]))
+    user = db.query(User).filter(User.auth_user_id == auth_user_id).one_or_none()
+    if user is None or not user.is_active or user.role not in allowed_roles:
+        raise HTTPException(status_code=403, detail="Your account is not authorised to perform this lesson action.")
+    return user
+
+
+def _slug(value: str) -> str:
+    result = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")
+    return result[:240] or "lesson"
+
+
+def _serialize_lesson(lesson: Lesson, version: LessonVersion | None = None):
+    return {
+        "id": str(lesson.id),
+        "title": lesson.title,
+        "slug": lesson.slug,
+        "summary": lesson.summary,
+        "curriculum": lesson.curriculum,
+        "education_level": lesson.education_level,
+        "subject": lesson.subject,
+        "topic": lesson.topic,
+        "subtopic": lesson.subtopic,
+        "learning_objectives": lesson.learning_objectives,
+        "estimated_minutes": lesson.estimated_minutes,
+        "content_source": lesson.content_source,
+        "access_type": lesson.access_type,
+        "institution_id": str(lesson.institution_id) if lesson.institution_id else None,
+        "version": None if version is None else {
+            "id": str(version.id),
+            "version_number": version.version_number,
+            "status": version.status,
+            "requested_publication_scope": version.requested_publication_scope,
+            "content": version.content,
+            "submitted_at": version.submitted_at,
+            "published_at": version.published_at,
+        },
+        "created_at": lesson.created_at,
+        "updated_at": lesson.updated_at,
+    }
+
+
+@router.post("/content", status_code=status.HTTP_201_CREATED)
+def create_lesson(request: LessonContentRequest, db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("teacher", "institution_admin", "sage_superadmin"))
+    institution_id = actor.institution_id
+    if actor.role == "sage_superadmin":
+        institution_id = None
+    if request.access_type == "institution" and institution_id is None:
+        raise HTTPException(status_code=422, detail="Institution-only lessons must belong to an institution.")
+    lesson = Lesson(
+        owner_user_id=actor.id,
+        institution_id=institution_id,
+        curriculum=request.curriculum.strip(),
+        education_level=request.education_level.strip(),
+        subject=request.subject.strip(),
+        topic=request.topic.strip(),
+        subtopic=request.subtopic.strip() if request.subtopic else None,
+        title=request.title.strip(),
+        slug=_slug(request.title),
+        summary=request.summary.strip(),
+        learning_objectives=request.learning_objectives,
+        estimated_minutes=request.estimated_minutes,
+        content_source=request.content_source,
+        access_type=request.access_type,
+        publication_scope="institution" if institution_id else "platform",
+    )
+    db.add(lesson)
+    db.flush()
+    version = LessonVersion(
+        lesson_id=lesson.id,
+        version_number=1,
+        content=request.content,
+        status="draft",
+        requested_publication_scope="institution" if institution_id else "platform",
+        created_by_user_id=actor.id,
+    )
+    db.add(version)
+    db.commit()
+    db.refresh(lesson)
+    db.refresh(version)
+    return {"lesson": _serialize_lesson(lesson, version)}
+
+
+@router.get("/content/mine")
+def list_managed_lessons(db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("teacher", "institution_admin", "sage_superadmin"))
+    query = db.query(Lesson)
+    if actor.role != "sage_superadmin":
+        query = query.filter(Lesson.owner_user_id == actor.id)
+    lessons = query.order_by(desc(Lesson.updated_at)).limit(200).all()
+    result = []
+    for lesson in lessons:
+        version = db.query(LessonVersion).filter(
+            LessonVersion.lesson_id == lesson.id
+        ).order_by(desc(LessonVersion.version_number)).first()
+        result.append(_serialize_lesson(lesson, version))
+    return {"lessons": result}
+
+
+@router.get("/content/{lesson_id}")
+def get_managed_lesson(lesson_id: UUID, db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("teacher", "institution_admin", "sage_superadmin"))
+    lesson = db.query(Lesson).filter(Lesson.id == lesson_id).one_or_none()
+    if lesson is None:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    if actor.role == "teacher" and lesson.owner_user_id != actor.id:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    if actor.role == "institution_admin" and lesson.institution_id != actor.institution_id:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    versions = db.query(LessonVersion).filter(
+        LessonVersion.lesson_id == lesson.id
+    ).order_by(desc(LessonVersion.version_number)).all()
+    return {"lesson": _serialize_lesson(lesson, versions[0] if versions else None),
+            "versions": [_serialize_lesson(lesson, item)["version"] for item in versions]}
+
+
+@router.post("/content/{lesson_id}/versions", status_code=status.HTTP_201_CREATED)
+def create_lesson_version(lesson_id: UUID, request: LessonContentRequest, db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("teacher", "institution_admin", "sage_superadmin"))
+    lesson = db.query(Lesson).filter(Lesson.id == lesson_id).with_for_update().one_or_none()
+    if lesson is None:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    if actor.role == "teacher" and lesson.owner_user_id != actor.id:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    if actor.role == "institution_admin" and lesson.institution_id != actor.institution_id:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    latest = db.query(LessonVersion).filter(
+        LessonVersion.lesson_id == lesson.id
+    ).order_by(desc(LessonVersion.version_number)).first()
+    version = LessonVersion(
+        lesson_id=lesson.id,
+        version_number=(latest.version_number + 1) if latest else 1,
+        content=request.content,
+        status="draft",
+        requested_publication_scope="institution" if lesson.institution_id else "platform",
+        created_by_user_id=actor.id,
+    )
+    lesson.curriculum = request.curriculum.strip()
+    lesson.education_level = request.education_level.strip()
+    lesson.subject = request.subject.strip()
+    lesson.topic = request.topic.strip()
+    lesson.subtopic = request.subtopic.strip() if request.subtopic else None
+    lesson.title = request.title.strip()
+    lesson.slug = _slug(request.title)
+    lesson.summary = request.summary.strip()
+    lesson.learning_objectives = request.learning_objectives
+    lesson.estimated_minutes = request.estimated_minutes
+    lesson.content_source = request.content_source
+    lesson.access_type = request.access_type
+    db.add(version)
+    db.commit()
+    db.refresh(version)
+    return {"version": {
+        "id": str(version.id), "version_number": version.version_number,
+        "status": version.status, "content": version.content,
+    }}
+
+
+@router.post("/content/{lesson_id}/submit")
+def submit_lesson(lesson_id: UUID, request: SubmitLessonRequest, db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("teacher", "institution_admin", "sage_superadmin"))
+    lesson = db.query(Lesson).filter(Lesson.id == lesson_id).one_or_none()
+    if lesson is None:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    if actor.role == "teacher" and lesson.owner_user_id != actor.id:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    if actor.role == "institution_admin" and lesson.institution_id != actor.institution_id:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    if actor.role == "institution_admin" and request.publication_scope != "institution":
+        raise HTTPException(status_code=403, detail="Institution Admins can submit only for institution-scoped publication.")
+    if request.publication_scope == "institution" and lesson.institution_id is None:
+        raise HTTPException(status_code=422, detail="Independent lessons cannot be published to an institution.")
+    version = db.query(LessonVersion).filter(
+        LessonVersion.lesson_id == lesson.id
+    ).order_by(desc(LessonVersion.version_number)).with_for_update().first()
+    if version is None or version.status not in ("draft", "changes_requested"):
+        raise HTTPException(status_code=409, detail="Only a draft or returned version can be submitted.")
+    version.status = "submitted"
+    version.requested_publication_scope = request.publication_scope
+    version.submitted_at = datetime.now(timezone.utc)
+    version.reviewed_by_user_id = None
+    version.reviewed_at = None
+    version.review_notes = None
+    db.commit()
+    return {"submission": {"lesson_id": str(lesson.id), "version_id": str(version.id), "status": version.status,
+                           "publication_scope": version.requested_publication_scope}}
+
+
+@router.get("/review-queue")
+def lesson_review_queue(db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("institution_admin", "sage_superadmin"))
+    query = db.query(LessonVersion, Lesson).join(
+        Lesson, Lesson.id == LessonVersion.lesson_id
+    ).filter(LessonVersion.status == "submitted")
+    if actor.role == "institution_admin":
+        query = query.filter(
+            Lesson.institution_id == actor.institution_id,
+            LessonVersion.requested_publication_scope == "institution",
+        )
+    rows = query.order_by(LessonVersion.submitted_at.asc()).limit(200).all()
+    return {"lessons": [_serialize_lesson(lesson, version) for version, lesson in rows]}
+
+
+@router.post("/versions/{version_id}/review")
+def review_lesson(version_id: UUID, request: ReviewLessonRequest, db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("institution_admin", "sage_superadmin"))
+    version = db.query(LessonVersion).filter(
+        LessonVersion.id == version_id
+    ).with_for_update().one_or_none()
+    if version is None or version.status != "submitted":
+        raise HTTPException(status_code=404, detail="Submitted lesson version not found.")
+    lesson = db.query(Lesson).filter(Lesson.id == version.lesson_id).one_or_none()
+    if lesson is None:
+        raise HTTPException(status_code=404, detail="Lesson not found.")
+    if actor.role == "institution_admin" and (
+        lesson.institution_id != actor.institution_id
+        or version.requested_publication_scope != "institution"
+    ):
+        raise HTTPException(status_code=404, detail="Submitted lesson version not found.")
+    now = datetime.now(timezone.utc)
+    version.reviewed_by_user_id = actor.id
+    version.reviewed_at = now
+    version.review_notes = request.notes
+    if request.decision == "approved":
+        version.status = "published"
+        version.published_at = now
+        lesson.publication_scope = version.requested_publication_scope
+    elif request.decision == "rejected":
+        version.status = "rejected"
+    else:
+        version.status = "changes_requested"
+    from app.models.lesson import LessonReviewEvent
+    db.add(LessonReviewEvent(
+        lesson_version_id=version.id,
+        reviewer_user_id=actor.id,
+        reviewer_role=actor.role,
+        decision=request.decision,
+        notes=request.notes,
+        reviewed_at=now,
+    ))
+    db.commit()
+    return {"review": {"lesson_id": str(lesson.id), "version_id": str(version.id),
+                       "status": version.status, "decision": request.decision}}
