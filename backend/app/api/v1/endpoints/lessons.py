@@ -249,23 +249,25 @@ def generate_lesson_draft(request: GenerateLessonDraftRequest, db: Session = Dep
         content = json.loads((response.text or "").strip())
         sections = content.get("sections")
         generated_objectives = content.get("learning_objectives")
-        if (
-            not isinstance(content.get("summary"), str)
-            or not content["summary"].strip()
-            or not isinstance(generated_objectives, list)
-            or not generated_objectives
-            or not isinstance(sections, list)
-            or not sections
-            or any(
-                not isinstance(section, dict)
-                or not isinstance(section.get("key"), str)
-                or not isinstance(section.get("type"), str)
-                or not isinstance(section.get("title"), str)
-                or not isinstance(section.get("body"), str)
-                for section in sections
-            )
-        ):
-            raise ValueError("The generated lesson structure is incomplete.")
+        if not isinstance(content.get("summary"), str) or not content["summary"].strip():
+            raise ValueError("The generated lesson summary is incomplete.")
+        if not isinstance(generated_objectives, list) or not generated_objectives:
+            raise ValueError("The generated lesson objectives are incomplete.")
+        validated = LessonContentRequest(
+            curriculum=request.curriculum,
+            education_level=request.education_level,
+            subject=request.subject,
+            topic=request.topic,
+            subtopic=request.subtopic,
+            title=request.title,
+            summary=content["summary"],
+            learning_objectives=[str(item).strip() for item in generated_objectives[:12] if str(item).strip()],
+            estimated_minutes=request.estimated_minutes,
+            access_type=request.access_type,
+            content={"sections": sections},
+        )
+        sections = validated.content["sections"]
+        generated_objectives = validated.learning_objectives
     except Exception as exc:
         raise HTTPException(
             status_code=502,
@@ -420,6 +422,21 @@ def create_lesson_version(lesson_id: UUID, request: LessonContentRequest, db: Se
     latest = db.query(LessonVersion).filter(
         LessonVersion.lesson_id == lesson.id
     ).order_by(desc(LessonVersion.version_number)).first()
+    # Keep the lesson's searchable/library metadata in sync with the new
+    # draft version. Published content remains immutable in lesson_versions.
+    lesson.curriculum = request.curriculum
+    lesson.education_level = request.education_level
+    lesson.subject = request.subject
+    lesson.topic = request.topic
+    lesson.subtopic = request.subtopic
+    lesson.title = request.title
+    lesson.slug = _slug(request.title)
+    lesson.summary = request.summary
+    lesson.learning_objectives = request.learning_objectives
+    lesson.estimated_minutes = request.estimated_minutes
+    lesson.access_type = request.access_type
+    lesson.updated_at = datetime.now(timezone.utc)
+
     version = LessonVersion(
         lesson_id=lesson.id,
         version_number=(latest.version_number + 1) if latest else 1,
