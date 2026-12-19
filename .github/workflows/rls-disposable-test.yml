@@ -8,6 +8,9 @@ on:
       - "backend/app/models/**"
       - "backend/app/api/v1/endpoints/student_profile.py"
       - "backend/app/api/v1/endpoints/tutor.py"
+      - "backend/app/api/v1/endpoints/lessons.py"
+      - "backend/alembic/versions/**"
+      - "backend/tests/test_lesson_validation.py"
       - "backend/app/core/security.py"
       - "docs/RLS_INTEGRATION_TEST_PLAN.md"
       - "docs/PRODUCTION_RLS_SECURITY_REVIEW.md"
@@ -82,7 +85,7 @@ jobs:
             FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS roles(role_name)
             CROSS JOIN unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'alembic_version'
+              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'alembic_version'
             ]) AS tables(table_name)
             WHERE has_table_privilege(role_name, format('public.%I', table_name), 'SELECT')
                OR has_table_privilege(role_name, format('public.%I', table_name), 'INSERT')
@@ -125,7 +128,7 @@ jobs:
             SELECT table_name
             FROM unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions',
+              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants',
               'alembic_version'
             ]) AS tables(table_name)
             WHERE NOT (
@@ -167,7 +170,7 @@ jobs:
               FROM pg_class c
               JOIN pg_roles r ON r.oid = c.relowner
               WHERE c.relnamespace = 'public'::regnamespace
-                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions')
+                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants')
                 AND r.rolname IN ('sage_app', 'sage_app_login')
             ) THEN
               RAISE EXCEPTION 'application roles must not own protected tables';
@@ -186,6 +189,30 @@ jobs:
             'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
             'SAGE RLS Reviewer', 'rls-reviewer@example.invalid',
             'sage_superadmin', NULL, true
+          );
+
+          INSERT INTO users (id, auth_user_id, full_name, email, role, institution_id, is_active)
+          VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+                  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+                  'RLS Test Teacher', 'rls-teacher@example.invalid', 'teacher', NULL, true);
+          INSERT INTO lessons (
+            id, owner_user_id, institution_id, curriculum, education_level, subject, topic,
+            title, slug, summary, learning_objectives, estimated_minutes, content_source,
+            access_type, publication_scope, is_active
+          ) VALUES (
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', NULL, 'Test Curriculum', 'Secondary',
+            'Mathematics', 'Algebra', 'RLS Test Lesson', 'rls-test-lesson',
+            'Lesson for RLS integration checks', '["Understand variables"]'::jsonb,
+            20, 'teacher', 'free', 'platform', true
+          );
+          INSERT INTO lesson_versions (
+            id, lesson_id, version_number, content, status, requested_publication_scope, created_by_user_id, published_at
+          ) VALUES (
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', 1,
+            '{"sections":[{"key":"intro","type":"introduction","title":"Introduction","body":"Test content"}]}'::jsonb,
+            'published', 'platform', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', now()
           );
 
           SET ROLE sage_app_login;
@@ -252,6 +279,15 @@ jobs:
             TIME '09:00', 45, 'planned'
           );
 
+          INSERT INTO lesson_progress (
+            id, student_id, lesson_version_id, current_section_key, completed_sections, status
+          ) VALUES (
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
+            '22222222-2222-4222-8222-222222222222',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+            'intro', '[]'::jsonb, 'in_progress'
+          );
+
           INSERT INTO tutor_conversations (
             id, auth_user_id, title, subject
           ) VALUES (
@@ -277,6 +313,10 @@ jobs:
             IF (SELECT count(*) FROM study_sessions
                 WHERE id = 'aaaaaaaa-1111-4111-8111-111111111111') <> 1 THEN
               RAISE EXCEPTION 'FAIL: learner A cannot read their own study session';
+            END IF;
+            IF (SELECT count(*) FROM lesson_progress
+                WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: learner A cannot read their own lesson progress';
             END IF;
             IF (SELECT count(*) FROM tutor_conversations
                 WHERE id = '55555555-5555-4555-8555-555555555555') <> 1 THEN
@@ -308,6 +348,10 @@ jobs:
             IF (SELECT count(*) FROM study_sessions
                 WHERE id = 'aaaaaaaa-1111-4111-8111-111111111111') <> 0 THEN
               RAISE EXCEPTION 'FAIL: learner B can see learner A study session';
+            END IF;
+            IF (SELECT count(*) FROM lesson_progress
+                WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: learner B can see learner A lesson progress';
             END IF;
             IF (SELECT count(*) FROM assessment_review_events
                 WHERE attempt_id = '77777777-7777-4777-8777-777777777777') <> 0 THEN
@@ -366,6 +410,13 @@ jobs:
             GET DIAGNOSTICS affected = ROW_COUNT;
             IF affected <> 0 THEN
               RAISE EXCEPTION 'FAIL: learner B updated learner A study session';
+            END IF;
+            UPDATE lesson_progress
+            SET status = 'completed'
+            WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4';
+            GET DIAGNOSTICS affected = ROW_COUNT;
+            IF affected <> 0 THEN
+              RAISE EXCEPTION 'FAIL: learner B updated learner A lesson progress';
             END IF;
           END
           $body$;
