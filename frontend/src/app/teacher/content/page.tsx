@@ -53,7 +53,7 @@ export default function TeacherContentPage() {
     }
   }, []);
 
-  useEffect(() => { void loadLessons(); }, [loadLessons]);
+  useEffect(() => { void Promise.resolve().then(loadLessons); }, [loadLessons]);
 
   function baseInput() {
     return {
