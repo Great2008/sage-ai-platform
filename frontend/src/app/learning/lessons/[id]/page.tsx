@@ -67,7 +67,15 @@ function LessonReaderContent() {
     return index >= 0 ? index : 0;
   }, [sections, currentKey]);
   const activeSection = sections[activeIndex];
-  const questions = activeSection?.questions ?? [];
+  const questions = (activeSection?.questions ?? []).filter((question) =>
+    typeof question.prompt === "string" &&
+    Array.isArray(question.options) &&
+    question.options.length >= 2 &&
+    question.options.every((option) => typeof option === "string") &&
+    Number.isInteger(question.correct_answer) &&
+    question.correct_answer >= 0 &&
+    question.correct_answer < question.options.length
+  );
   const allAnswered = questions.length > 0 && questions.every((question, index) => Number.isInteger(answers[`${activeSection.key}:${index}`]));
   const correctCount = questions.reduce((count, question, index) => count + (answers[`${activeSection?.key}:${index}`] === question.correct_answer ? 1 : 0), 0);
 
