@@ -447,6 +447,7 @@ export type SageLesson = {
   estimated_minutes: number;
   content_source: "teacher" | "ai";
   access_type: "free" | "subscription" | "institution";
+  publication_scope: "institution" | "platform";
   institution_id: string | null;
   version: SageLessonVersion | null;
   created_at: string;
