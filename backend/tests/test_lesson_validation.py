@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 from pydantic import ValidationError
 
@@ -6,6 +7,7 @@ from app.api.v1.endpoints.lessons import (
     GenerateLessonDraftRequest,
     LessonContentRequest,
     SaveLessonProgressRequest,
+    _serialize_lesson,
 )
 
 
@@ -97,6 +99,40 @@ class LessonRequestValidationTests(unittest.TestCase):
         })
         request = LessonContentRequest(**payload)
         self.assertEqual(len(request.content["sections"][0]["questions"]), 1)
+
+    def test_serialization_uses_version_metadata_without_mutating_lesson(self):
+        lesson = SimpleNamespace(
+            id="lesson-id", title="Published title", slug="published-title",
+            summary="Published summary", curriculum="Old curriculum",
+            education_level="Secondary", subject="Maths", topic="Old topic",
+            subtopic=None, learning_objectives=["Old objective"],
+            estimated_minutes=30, content_source="teacher", access_type="free",
+            publication_scope="platform", institution_id=None,
+            created_at=None, updated_at=None,
+        )
+        version = SimpleNamespace(
+            id="version-id", version_number=2, status="draft",
+            requested_publication_scope="platform",
+            content={"sections": [], "metadata": {
+                "title": "New draft title",
+                "summary": "New draft summary",
+                "curriculum": "Updated curriculum",
+                "education_level": "Senior Secondary",
+                "subject": "Physics",
+                "topic": "Motion",
+                "subtopic": "Speed",
+                "learning_objectives": ["Explain speed"],
+                "estimated_minutes": 45,
+                "access_type": "subscription",
+            }},
+            submitted_at=None, published_at=None,
+        )
+        result = _serialize_lesson(lesson, version)
+        self.assertEqual(result["title"], "New draft title")
+        self.assertEqual(result["subject"], "Physics")
+        self.assertEqual(result["access_type"], "subscription")
+        self.assertEqual(lesson.title, "Published title")
+        self.assertEqual(lesson.subject, "Maths")
 
     def test_ai_draft_request_trims_required_text(self):
         request = GenerateLessonDraftRequest(
