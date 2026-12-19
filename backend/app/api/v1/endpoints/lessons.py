@@ -74,6 +74,41 @@ class LessonContentRequest(BaseModel):
             ):
                 raise ValueError("Every lesson section must have a key, type, title and body.")
             keys.append(section["key"].strip())
+
+            examples = section.get("examples")
+            if examples is not None:
+                if not isinstance(examples, list) or len(examples) > 20:
+                    raise ValueError("Examples must be a list containing no more than 20 items.")
+                for example in examples:
+                    if not isinstance(example, dict) or not isinstance(example.get("title"), str) or not example["title"].strip() or not isinstance(example.get("body"), str) or not example["body"].strip():
+                        raise ValueError("Each example must include a non-empty title and body.")
+
+            practice = section.get("practice")
+            if practice is not None:
+                if not isinstance(practice, list) or len(practice) > 20:
+                    raise ValueError("Guided practice must be a list containing no more than 20 items.")
+                for item in practice:
+                    if not isinstance(item, dict) or not isinstance(item.get("prompt"), str) or not item["prompt"].strip():
+                        raise ValueError("Each guided-practice item must include a non-empty prompt.")
+                    if item.get("hint") is not None and (not isinstance(item["hint"], str) or not item["hint"].strip()):
+                        raise ValueError("Guided-practice hints must be non-empty text.")
+
+            questions = section.get("questions")
+            if questions is not None:
+                if not isinstance(questions, list) or len(questions) > 30:
+                    raise ValueError("Comprehension checks must contain no more than 30 questions.")
+                for question in questions:
+                    if not isinstance(question, dict) or not isinstance(question.get("prompt"), str) or not question["prompt"].strip():
+                        raise ValueError("Each comprehension question must include a non-empty prompt.")
+                    options = question.get("options")
+                    answer = question.get("correct_answer")
+                    if not isinstance(options, list) or not 2 <= len(options) <= 5 or any(not isinstance(option, str) or not option.strip() for option in options):
+                        raise ValueError("Each comprehension question must include 2 to 5 non-empty options.")
+                    if isinstance(answer, bool) or not isinstance(answer, int) or answer < 0 or answer >= len(options):
+                        raise ValueError("Each comprehension question must have a valid zero-based correct_answer.")
+                    if not isinstance(question.get("explanation"), str) or not question["explanation"].strip():
+                        raise ValueError("Each comprehension question must include a non-empty explanation.")
+
         if len(keys) != len(set(keys)):
             raise ValueError("Lesson section keys must be unique.")
         return value
