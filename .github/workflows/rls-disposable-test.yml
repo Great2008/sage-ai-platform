@@ -110,7 +110,7 @@ jobs:
             WHERE columns.table_schema = 'public'
               AND columns.table_name IN (
                 'institutions', 'users', 'student_profiles',
-                'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'alembic_version'
+                'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'alembic_version'
               )
               AND has_column_privilege(
                 roles.role_name,
