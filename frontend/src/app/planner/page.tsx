@@ -42,6 +42,7 @@ export default function PlannerPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState(dateKey(today));
   const [showForm, setShowForm] = useState(false);
@@ -66,6 +67,12 @@ export default function PlannerPage() {
   const subjectNames = useMemo(() => [...new Set(tasks.map((task) => task.subject))].sort(), [tasks]);
 
   useEffect(() => {
+    if (!successMessage) return;
+    const timeout = window.setTimeout(() => setSuccessMessage(""), 4500);
+    return () => window.clearTimeout(timeout);
+  }, [successMessage]);
+
+  useEffect(() => {
     let active = true;
     getStudySessions()
       .then((result) => { if (active) setTasks(result.sessions.map(toTask)); })
@@ -79,6 +86,7 @@ export default function PlannerPage() {
     if (!title.trim() || !subject.trim()) return;
     setSaving(true);
     setError("");
+    setSuccessMessage("");
     try {
       const result = await createStudySession({
         title: title.trim(), subject: subject.trim(), scheduled_date: formDate,
@@ -86,9 +94,11 @@ export default function PlannerPage() {
       });
       setTasks((current) => [...current, toTask(result.session)]);
       setSelectedDate(formDate);
+      setSuccessMessage("Your study session has been saved to your planner.");
       setTitle("");
       setShowForm(false);
     } catch (err) {
+      setSuccessMessage("");
       setError(err instanceof Error ? err.message : "Your study session could not be saved.");
     } finally {
       setSaving(false);
@@ -124,6 +134,7 @@ export default function PlannerPage() {
     <AppShell title="Study Planner">
       <div className="planner-page">
         <div className="planner-preview"><Sparkles size={15} /><span><strong>Saved study plan</strong> — your sessions are stored in your SAGE account and available when you sign in on another device.</span></div>
+        {successMessage && <div role="status" aria-live="polite" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", marginBottom: 14, border: "1px solid #b8dfc5", borderRadius: 10, background: "#effaf2", color: "#176b35", fontSize: 14, fontWeight: 600 }}><CheckCircle2 size={19} aria-hidden="true" />{successMessage}</div>}
         {loading && <div className="planner-empty" role="status">Loading your saved study plan…</div>}
         {error && <div className="planner-empty" role="alert">{error}</div>}
 
