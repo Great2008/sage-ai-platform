@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createStudySession, deleteStudySession, getStudySessions, updateStudySession, type StudySession } from "@/lib/api";
 import AppShell from "@/components/layout/AppShell";
 import {
   ArrowLeft, ArrowRight, CalendarDays, Check, CheckCircle2, Clock3,
@@ -8,7 +9,7 @@ import {
 } from "lucide-react";
 
 type Task = {
-  id: number;
+  id: string;
   title: string;
   subject: string;
   date: string;
@@ -25,28 +26,27 @@ const shiftDate = (date: Date, amount: number) => {
   next.setDate(next.getDate() + amount);
   return next;
 };
-const initialTasks: Task[] = [
-  { id: 1, title: "Linear equations", subject: "Mathematics", date: dateKey(today), start: "09:00", duration: 45, done: false, color: "purple" },
-  { id: 2, title: "Reading comprehension", subject: "English Language", date: dateKey(today), start: "11:00", duration: 30, done: false, color: "green" },
-  { id: 3, title: "The living environment", subject: "Basic Science", date: dateKey(shiftDate(today, 1)), start: "10:00", duration: 40, done: false, color: "gold" },
-  { id: 4, title: "Computer fundamentals", subject: "Computer Studies", date: dateKey(shiftDate(today, 2)), start: "14:00", duration: 35, done: true, color: "blue" },
-  { id: 5, title: "Algebra practice", subject: "Mathematics", date: dateKey(shiftDate(today, 3)), start: "09:30", duration: 50, done: false, color: "purple" },
-];
-
-const subjects = [
-  { name: "Mathematics", color: "purple" as const },
-  { name: "English Language", color: "green" as const },
-  { name: "Basic Science", color: "gold" as const },
-  { name: "Computer Studies", color: "blue" as const },
-];
+const subjectColor = (name: string): Task["color"] => {
+  const colors: Task["color"][] = ["purple", "green", "gold", "blue"];
+  return colors[[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % colors.length];
+};
+const toTask = (session: StudySession): Task => ({
+  id: session.id, title: session.title, subject: session.subject,
+  date: session.scheduled_date, start: session.start_time,
+  duration: session.duration_minutes, done: session.status === "completed",
+  color: subjectColor(session.subject),
+});
 
 export default function PlannerPage() {
-  const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState(dateKey(today));
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
-  const [subject, setSubject] = useState("Mathematics");
+  const [subject, setSubject] = useState("");
   const [start, setStart] = useState("09:00");
   const [duration, setDuration] = useState("45");
   const [formDate, setFormDate] = useState(dateKey(today));
@@ -63,24 +63,58 @@ export default function PlannerPage() {
   const weekTasks = tasks.filter((task) => days.some((day) => dateKey(day) === task.date));
   const completed = weekTasks.filter((task) => task.done).length;
   const plannedMinutes = weekTasks.reduce((sum, task) => sum + task.duration, 0);
-  const subjectColor = (name: string) => subjects.find((item) => item.name === name)?.color ?? "purple";
+  const subjectNames = useMemo(() => [...new Set(tasks.map((task) => task.subject))].sort(), [tasks]);
 
-  const addTask = (event: React.FormEvent<HTMLFormElement>) => {
+  useEffect(() => {
+    let active = true;
+    getStudySessions()
+      .then((result) => { if (active) setTasks(result.sessions.map(toTask)); })
+      .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : "Unable to load your saved study sessions."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const addTask = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!title.trim()) return;
-    setTasks((current) => [...current, {
-      id: Date.now(), title: title.trim(), subject, date: formDate,
-      start, duration: Number(duration), done: false, color: subjectColor(subject),
-    }]);
-    setSelectedDate(formDate);
-    setTitle("");
-    setShowForm(false);
+    if (!title.trim() || !subject.trim()) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await createStudySession({
+        title: title.trim(), subject: subject.trim(), scheduled_date: formDate,
+        start_time: start, duration_minutes: Number(duration),
+      });
+      setTasks((current) => [...current, toTask(result.session)]);
+      setSelectedDate(formDate);
+      setTitle("");
+      setShowForm(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Your study session could not be saved.");
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const toggleTask = (id: number) => setTasks((current) =>
-    current.map((task) => task.id === id ? { ...task, done: !task.done } : task)
-  );
-  const removeTask = (id: number) => setTasks((current) => current.filter((task) => task.id !== id));
+  const toggleTask = async (id: string) => {
+    const task = tasks.find((item) => item.id === id);
+    if (!task) return;
+    setError("");
+    try {
+      const result = await updateStudySession(id, task.done ? "planned" : "completed");
+      setTasks((current) => current.map((item) => item.id === id ? toTask(result.session) : item));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Your study session could not be updated.");
+    }
+  };
+  const removeTask = async (id: string) => {
+    setError("");
+    try {
+      await deleteStudySession(id);
+      setTasks((current) => current.filter((task) => task.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Your study session could not be deleted.");
+    }
+  };
   const formatTime = (value: string) => {
     const [hour, minute] = value.split(":").map(Number);
     return new Date(2000, 0, 1, hour, minute).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -89,7 +123,9 @@ export default function PlannerPage() {
   return (
     <AppShell title="Study Planner">
       <div className="planner-page">
-        <div className="planner-preview"><Sparkles size={15} /><span><strong>Preview experience</strong> — this planner uses sample activities. Changes you make here stay in this session and are not yet saved to your learning account.</span></div>
+        <div className="planner-preview"><Sparkles size={15} /><span><strong>Saved study plan</strong> — your sessions are stored in your SAGE account and available when you sign in on another device.</span></div>
+        {loading && <div className="planner-empty" role="status">Loading your saved study plan…</div>}
+        {error && <div className="planner-empty" role="alert">{error}</div>}
 
         <section className="planner-hero">
           <div className="planner-hero-copy">
@@ -142,8 +178,8 @@ export default function PlannerPage() {
               <div className={`planner-session-marker ${task.color}`}><i /></div>
               <div className={`planner-session-card ${task.color}`}>
                 <div className="planner-session-main"><div><span>{task.subject}</span><h3>{task.title}</h3><small><Clock3 size={12} /> {formatTime(task.start)} · {task.duration} minutes</small></div><div className="planner-session-actions">
-                  <button onClick={() => toggleTask(task.id)} className={task.done ? "completed" : ""} aria-label={task.done ? "Mark session incomplete" : "Mark session complete"}>{task.done ? <Check size={16} /> : <CheckCircle2 size={16} />}</button>
-                  <button onClick={() => removeTask(task.id)} aria-label="Delete session"><Trash2 size={15} /></button>
+                  <button onClick={() => { void toggleTask(task.id); }} className={task.done ? "completed" : ""} aria-label={task.done ? "Mark session incomplete" : "Mark session complete"}>{task.done ? <Check size={16} /> : <CheckCircle2 size={16} />}</button>
+                  <button onClick={() => { void removeTask(task.id); }} aria-label="Delete session"><Trash2 size={15} /></button>
                 </div></div>
                 <div className="planner-session-status">{task.done ? "Completed" : "Planned"}</div>
               </div>
@@ -153,7 +189,7 @@ export default function PlannerPage() {
           <aside className="planner-side-column">
             <section className="planner-focus-card"><span className="planner-kicker">A GENTLE REMINDER</span><div className="planner-focus-icon"><Brain size={23} /></div><h3>Focus beats pressure.</h3><p>Short, consistent study sessions can help you build understanding over time. Take breaks and give yourself room to grow.</p><div className="planner-focus-footer"><Sparkles size={15} /> Learn at your own pace.</div></section>
             <section className="planner-subject-panel"><div className="planner-section-head"><div><span className="planner-kicker">KEEP IT BALANCED</span><h2>Study subjects</h2></div></div>
-              {subjects.map((item) => { const count = weekTasks.filter((task) => task.subject === item.name).length; return <div className="planner-subject-row" key={item.name}><span className={`planner-subject-dot ${item.color}`} /><strong>{item.name}</strong><small>{count} session{count === 1 ? "" : "s"}</small></div>; })}
+              {subjectNames.length ? subjectNames.map((name) => { const count = weekTasks.filter((task) => task.subject === name).length; return <div className="planner-subject-row" key={name}><span className={`planner-subject-dot ${subjectColor(name)}`} /><strong>{name}</strong><small>{count} session{count === 1 ? "" : "s"}</small></div>; }) : <p>No subjects planned this week yet.</p>}
             </section>
           </aside>
         </div>
@@ -162,10 +198,10 @@ export default function PlannerPage() {
           <form className="planner-modal" onSubmit={addTask}>
             <div className="planner-modal-head"><div><span className="planner-kicker">MAKE TIME TO LEARN</span><h2>New study session</h2></div><button type="button" onClick={() => setShowForm(false)} aria-label="Close"><X size={19} /></button></div>
             <label>What will you study?<input autoFocus required value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Fractions and decimals" /></label>
-            <label>Subject<select value={subject} onChange={(event) => setSubject(event.target.value)}>{subjects.map((item) => <option key={item.name}>{item.name}</option>)}</select></label>
+            <label>Subject<input required maxLength={150} value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="e.g. Mathematics" /></label>
             <div className="planner-form-row"><label>Date<input required type="date" value={formDate} onChange={(event) => setFormDate(event.target.value)} /></label><label>Start time<input required type="time" value={start} onChange={(event) => setStart(event.target.value)} /></label></div>
             <label>Duration<select value={duration} onChange={(event) => setDuration(event.target.value)}><option value="20">20 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option><option value="90">1 hour 30 minutes</option></select></label>
-            <div className="planner-modal-actions"><button type="button" className="planner-cancel" onClick={() => setShowForm(false)}>Cancel</button><button type="submit" className="planner-save"><Plus size={15} /> Add to planner</button></div>
+            <div className="planner-modal-actions"><button type="button" className="planner-cancel" onClick={() => setShowForm(false)}>Cancel</button><button type="submit" className="planner-save" disabled={saving}><Plus size={15} /> {saving ? "Saving…" : "Add to planner"}</button></div>
           </form>
         </div>}
       </div>

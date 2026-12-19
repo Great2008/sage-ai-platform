@@ -82,7 +82,7 @@ jobs:
             FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS roles(role_name)
             CROSS JOIN unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'alembic_version'
+              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'alembic_version'
             ]) AS tables(table_name)
             WHERE has_table_privilege(role_name, format('public.%I', table_name), 'SELECT')
                OR has_table_privilege(role_name, format('public.%I', table_name), 'INSERT')
@@ -107,7 +107,7 @@ jobs:
             WHERE columns.table_schema = 'public'
               AND columns.table_name IN (
                 'institutions', 'users', 'student_profiles',
-                'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'alembic_version'
+                'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'alembic_version'
               )
               AND has_column_privilege(
                 roles.role_name,
@@ -125,7 +125,7 @@ jobs:
             SELECT table_name
             FROM unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events',
+              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions',
               'alembic_version'
             ]) AS tables(table_name)
             WHERE NOT (
@@ -167,7 +167,7 @@ jobs:
               FROM pg_class c
               JOIN pg_roles r ON r.oid = c.relowner
               WHERE c.relnamespace = 'public'::regnamespace
-                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events')
+                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions')
                 AND r.rolname IN ('sage_app', 'sage_app_login')
             ) THEN
               RAISE EXCEPTION 'application roles must not own protected tables';
@@ -241,6 +241,17 @@ jobs:
             'medium', '[]'::jsonb, 3, 'pending_academic_review', false
           );
 
+          INSERT INTO study_sessions (
+            id, auth_user_id, student_id, title, subject, scheduled_date,
+            start_time, duration_minutes, status
+          ) VALUES (
+            'aaaaaaaa-1111-4111-8111-111111111111',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            '22222222-2222-4222-8222-222222222222',
+            'Learner A study plan', 'Mathematics', DATE '2026-12-18',
+            TIME '09:00', 45, 'planned'
+          );
+
           INSERT INTO tutor_conversations (
             id, auth_user_id, title, subject
           ) VALUES (
@@ -262,6 +273,10 @@ jobs:
             IF (SELECT count(*) FROM assessment_attempts
                 WHERE id = '77777777-7777-4777-8777-777777777777') <> 1 THEN
               RAISE EXCEPTION 'FAIL: learner A cannot read their own assessment attempt';
+            END IF;
+            IF (SELECT count(*) FROM study_sessions
+                WHERE id = 'aaaaaaaa-1111-4111-8111-111111111111') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: learner A cannot read their own study session';
             END IF;
             IF (SELECT count(*) FROM tutor_conversations
                 WHERE id = '55555555-5555-4555-8555-555555555555') <> 1 THEN
@@ -289,6 +304,10 @@ jobs:
             IF (SELECT count(*) FROM assessment_attempts
                 WHERE id = '77777777-7777-4777-8777-777777777777') <> 0 THEN
               RAISE EXCEPTION 'FAIL: learner B can see learner A assessment attempt';
+            END IF;
+            IF (SELECT count(*) FROM study_sessions
+                WHERE id = 'aaaaaaaa-1111-4111-8111-111111111111') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: learner B can see learner A study session';
             END IF;
             IF (SELECT count(*) FROM assessment_review_events
                 WHERE attempt_id = '77777777-7777-4777-8777-777777777777') <> 0 THEN
@@ -340,6 +359,14 @@ jobs:
             IF affected <> 0 THEN
               RAISE EXCEPTION 'FAIL: learner B updated learner A tutor conversation';
             END IF;
+
+            UPDATE study_sessions
+            SET status = 'completed'
+            WHERE id = 'aaaaaaaa-1111-4111-8111-111111111111';
+            GET DIAGNOSTICS affected = ROW_COUNT;
+            IF affected <> 0 THEN
+              RAISE EXCEPTION 'FAIL: learner B updated learner A study session';
+            END IF;
           END
           $body$;
 
@@ -388,6 +415,25 @@ jobs:
                 '[]'::jsonb, '{}'::jsonb
               );
               RAISE EXCEPTION 'FAIL: cross-user profile insert unexpectedly succeeded';
+            EXCEPTION WHEN insufficient_privilege THEN
+              NULL;
+            END;
+          END
+          $body$;
+          DO $body$
+          BEGIN
+            BEGIN
+              INSERT INTO study_sessions (
+                id, auth_user_id, student_id, title, subject, scheduled_date,
+                start_time, duration_minutes, status
+              ) VALUES (
+                'bbbbbbbb-1111-4111-8111-111111111111',
+                'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                '22222222-2222-4222-8222-222222222222',
+                'Cross-user plan', 'Mathematics', DATE '2026-12-19',
+                TIME '10:00', 30, 'planned'
+              );
+              RAISE EXCEPTION 'FAIL: cross-user study session insert unexpectedly succeeded';
             EXCEPTION WHEN insufficient_privilege THEN
               NULL;
             END;
