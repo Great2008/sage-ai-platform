@@ -650,6 +650,7 @@ def list_my_lesson_progress(db: Session = Depends(get_authenticated_db)):
                 "lesson": _serialize_lesson(lesson, version),
                 "progress": {
                     "id": str(progress.id),
+                    "lesson_version_id": str(progress.lesson_version_id),
                     "current_section_key": progress.current_section_key,
                     "completed_sections": progress.completed_sections,
                     "status": progress.status,
