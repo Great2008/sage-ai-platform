@@ -258,10 +258,12 @@ def upgrade() -> None:
         );
         CREATE POLICY sage_lesson_versions_update ON lesson_versions FOR UPDATE TO sage_app
         USING (
-            (created_by_user_id IN (SELECT id FROM users
-                WHERE auth_user_id::text = current_setting('sage.auth_user_id', true)
-                  AND is_active = true)
-              AND status IN ('draft', 'changes_requested'))
+            (status IN ('draft', 'changes_requested') AND EXISTS (
+                SELECT 1 FROM lessons l JOIN users actor ON actor.id = l.owner_user_id
+                WHERE l.id = lesson_versions.lesson_id
+                  AND actor.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND actor.is_active = true AND actor.role = 'teacher'
+            ))
             OR EXISTS (SELECT 1 FROM users u
                 WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
                   AND u.is_active = true AND u.role = 'sage_superadmin')
@@ -272,10 +274,12 @@ def upgrade() -> None:
                   AND lesson_versions.requested_publication_scope = 'institution')
         )
         WITH CHECK (
-            (created_by_user_id IN (SELECT id FROM users
-                WHERE auth_user_id::text = current_setting('sage.auth_user_id', true)
-                  AND is_active = true)
-              AND status IN ('draft', 'changes_requested', 'submitted'))
+            (status IN ('draft', 'changes_requested', 'submitted') AND EXISTS (
+                SELECT 1 FROM lessons l JOIN users actor ON actor.id = l.owner_user_id
+                WHERE l.id = lesson_versions.lesson_id
+                  AND actor.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND actor.is_active = true AND actor.role = 'teacher'
+            ))
             OR EXISTS (SELECT 1 FROM users u
                 WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
                   AND u.is_active = true AND u.role = 'sage_superadmin')
@@ -284,7 +288,7 @@ def upgrade() -> None:
                   AND u.auth_user_id::text = current_setting('sage.auth_user_id', true)
                   AND u.is_active = true AND u.role = 'institution_admin'
                   AND lesson_versions.requested_publication_scope = 'institution'
-                  AND lesson_versions.status IN ('approved', 'published', 'rejected', 'changes_requested'))
+                  AND lesson_versions.status IN ('draft', 'changes_requested', 'submitted', 'published', 'rejected'))
         );
 
         CREATE POLICY sage_lesson_review_events_select ON lesson_review_events FOR SELECT TO sage_app
