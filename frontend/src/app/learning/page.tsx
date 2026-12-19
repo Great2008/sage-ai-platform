@@ -69,7 +69,7 @@ export default function LearningPage() {
           </article>
         </section>
 
-        {error && <div className="learning-empty" role="alert"><h3>We couldn't load your lessons</h3><p>{error}</p></div>}
+        {error && <div className="learning-empty" role="alert"><h3>We could not load your lessons</h3><p>{error}</p></div>}
 
         {currentProgress.some((item) => item.progress.status === "in_progress") && (
           <section className="learning-section">
