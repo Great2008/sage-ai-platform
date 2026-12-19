@@ -63,15 +63,17 @@ export default function TutorPage() {
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [lessonContext, setLessonContext] = useState<{ title: string; subject: string; topic: string } | null>(null);
+  const [lessonContext, setLessonContext] = useState<{ title: string; subject: string; topic: string; section: string; explanation: string } | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const title = params.get("lesson")?.trim();
     const contextSubject = params.get("subject")?.trim();
     const topic = params.get("topic")?.trim();
+    const section = params.get("section")?.trim();
+    const explanation = params.get("explanation")?.trim().slice(0, 1800);
     if (title) {
-      setLessonContext({ title, subject: contextSubject || "General learning", topic: topic || "" });
+      setLessonContext({ title: title.slice(0, 240), subject: (contextSubject || "General learning").slice(0, 150), topic: (topic || "").slice(0, 200), section: (section || "").slice(0, 240), explanation: explanation || "" });
       if (contextSubject) setSubject(contextSubject);
       setDraft(`I am studying the lesson “${title}”. Please help me understand its key ideas and guide me through the examples and practice without giving away answers.`);
     }
@@ -234,7 +236,7 @@ export default function TutorPage() {
           </div>
           <div className="tutor-heading-mark" aria-hidden="true">✦</div>
         </section>
-        {lessonContext && <div className="tutor-preview" role="status"><strong>Lesson support:</strong> {lessonContext.title} · {lessonContext.subject}{lessonContext.topic ? ` · ${lessonContext.topic}` : ""} <button type="button" onClick={() => { setLessonContext(null); setDraft(""); window.history.replaceState({}, "", "/tutor"); }}>Clear lesson context</button></div>}
+        {lessonContext && <div className="tutor-preview" role="status"><strong>Lesson support:</strong> {lessonContext.title} · {lessonContext.subject}{lessonContext.topic ? ` · ${lessonContext.topic}` : ""}{lessonContext.section ? ` · ${lessonContext.section}` : ""} <button type="button" onClick={() => { setLessonContext(null); setDraft(""); window.history.replaceState({}, "", "/tutor"); }}>Clear lesson context</button></div>}
         <div className="tutor-workspace">
           <aside className="tutor-history">
             <div className="tutor-history-heading">
