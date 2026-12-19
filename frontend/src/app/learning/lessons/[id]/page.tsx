@@ -7,6 +7,22 @@ import AppShell from "@/components/layout/AppShell";
 import { getPublishedSageLesson, getMySageLessonProgress, saveSageLessonProgress, type SageLesson } from "@/lib/api";
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Circle, Clock3, Sparkles } from "lucide-react";
 
+type CheckQuestion = {
+  prompt: string;
+  options: string[];
+  correct_answer: number;
+  explanation?: string;
+};
+type LessonSection = {
+  key: string;
+  type: string;
+  title: string;
+  body: string;
+  examples?: Array<string | { title?: string; body?: string }>;
+  practice?: Array<string | { prompt?: string; hint?: string }>;
+  questions?: CheckQuestion[];
+};
+
 export default function LessonReaderPage() {
   return <Suspense fallback={<main style={shell}>Loading lesson…</main>}><LessonReaderContent /></Suspense>;
 }
@@ -21,6 +37,8 @@ function LessonReaderContent() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [checked, setChecked] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -43,12 +61,15 @@ function LessonReaderContent() {
     return () => { active = false; };
   }, [lessonId]);
 
-  const sections = useMemo(() => lesson?.version?.content.sections ?? [], [lesson]);
+  const sections = useMemo(() => (lesson?.version?.content.sections ?? []) as LessonSection[], [lesson]);
   const activeIndex = useMemo(() => {
     const index = sections.findIndex((section) => section.key === currentKey);
     return index >= 0 ? index : 0;
   }, [sections, currentKey]);
   const activeSection = sections[activeIndex];
+  const questions = activeSection?.questions ?? [];
+  const allAnswered = questions.length > 0 && questions.every((question, index) => Number.isInteger(answers[`${activeSection.key}:${index}`]));
+  const correctCount = questions.reduce((count, question, index) => count + (answers[`${activeSection?.key}:${index}`] === question.correct_answer ? 1 : 0), 0);
 
   async function save(nextCompleted: string[], nextKey: string | null, nextStatus: "in_progress" | "completed") {
     setSaving(true); setError("");
@@ -67,6 +88,7 @@ function LessonReaderContent() {
   }
 
   async function toggleSection(key: string) {
+    if (key === activeSection?.key && questions.length && (!checked || correctCount !== questions.length)) return;
     const next = completedSections.includes(key)
       ? completedSections.filter((item) => item !== key)
       : [...completedSections, key];
@@ -74,7 +96,11 @@ function LessonReaderContent() {
   }
 
   async function moveTo(index: number) {
-    if (sections[index]) await save(completedSections, sections[index].key, "in_progress");
+    if (sections[index]) {
+      setChecked(false);
+      setAnswers({});
+      await save(completedSections, sections[index].key, "in_progress");
+    }
   }
 
   async function completeLesson() {
@@ -122,8 +148,27 @@ function LessonReaderContent() {
             <span style={{ color: "#80639b", fontSize: 11, fontWeight: 800, letterSpacing: 1 }}>SECTION {activeIndex + 1} OF {sections.length}</span>
             <h2 style={{ color: "#30243b", fontSize: 23, margin: "8px 0 15px" }}>{activeSection.title}</h2>
             <p style={{ color: "#4c4058", fontSize: 15, lineHeight: 1.85, whiteSpace: "pre-wrap" }}>{activeSection.body}</p>
-            <button type="button" disabled={saving} onClick={() => void toggleSection(activeSection.key)} style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 18, border: 0, borderRadius: 9, padding: "10px 14px", background: completedSections.includes(activeSection.key) ? "#edf7f0" : "#4b267d", color: completedSections.includes(activeSection.key) ? "#176b40" : "#fff", fontWeight: 700, cursor: "pointer" }}>
-              <CheckCircle2 size={16} /> {saving ? "Saving…" : completedSections.includes(activeSection.key) ? "Section completed" : "Mark section complete"}
+
+            {activeSection.examples?.length ? <section style={activityPanel}><h3 style={activityHeading}>Worked examples</h3>{activeSection.examples.map((example, index) => <div key={index} style={{ borderTop: "1px solid #e8e1ef", paddingTop: 10, marginTop: 10 }}><strong style={{ color: "#4b267d" }}>{typeof example === "string" ? `Example ${index + 1}` : example.title ?? `Example ${index + 1}`}</strong><p style={activityText}>{typeof example === "string" ? example : example.body ?? ""}</p></div>)}</section> : null}
+
+            {activeSection.practice?.length ? <section style={activityPanel}><h3 style={activityHeading}>Guided practice</h3>{activeSection.practice.map((item, index) => <div key={index} style={{ borderTop: "1px solid #e8e1ef", paddingTop: 10, marginTop: 10 }}><p style={activityText}>{typeof item === "string" ? item : item.prompt ?? ""}</p>{typeof item !== "string" && item.hint ? <details style={{ color: "#6b6472", fontSize: 13 }}><summary style={{ cursor: "pointer", color: "#4b267d", fontWeight: 700 }}>Show a hint</summary><p>{item.hint}</p></details> : null}</div>)}</section> : null}
+
+            {questions.length > 0 && <section style={activityPanel}>
+              <h3 style={activityHeading}>Quick comprehension check</h3>
+              <p style={{ color: "#766b80", fontSize: 12 }}>Try each question. These practice answers are for learning feedback only and do not change your verified mastery.</p>
+              {questions.map((question, index) => <fieldset key={index} style={{ border: 0, borderTop: "1px solid #e8e1ef", padding: "13px 0 0", margin: "12px 0 0" }}>
+                <legend style={{ color: "#30243b", fontWeight: 700, fontSize: 14 }}>{index + 1}. {question.prompt}</legend>
+                {question.options.map((option, optionIndex) => <label key={optionIndex} style={{ display: "flex", alignItems: "flex-start", gap: 8, color: "#4c4058", fontSize: 13, padding: "7px 0", cursor: checked ? "default" : "pointer" }}>
+                  <input type="radio" name={`${activeSection.key}-question-${index}`} checked={answers[`${activeSection.key}:${index}`] === optionIndex} disabled={checked} onChange={() => setAnswers((current) => ({ ...current, [`${activeSection.key}:${index}`]: optionIndex }))} />
+                  {option}
+                </label>)}
+                {checked && <p style={{ color: answers[`${activeSection.key}:${index}`] === question.correct_answer ? "#176b40" : "#9a4b27", fontSize: 13, fontWeight: 600 }}>{answers[`${activeSection.key}:${index}`] === question.correct_answer ? "Correct. " : "Not quite. "}{question.explanation ?? ""}</p>}
+              </fieldset>)}
+              {!checked ? <button type="button" disabled={!allAnswered} onClick={() => setChecked(true)} style={{ ...navButton, marginTop: 12, opacity: allAnswered ? 1 : 0.55 }}>Check answers</button> : <div style={{ marginTop: 12, color: "#4c4058", fontSize: 13 }}><strong>{correctCount} of {questions.length} correct.</strong> <button type="button" onClick={() => { setAnswers({}); setChecked(false); }} style={{ ...navButton, marginLeft: 8 }}>Try again</button></div>}
+            </section>}
+
+            <button type="button" disabled={saving || (questions.length > 0 && (!checked || correctCount !== questions.length))} onClick={() => void toggleSection(activeSection.key)} style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 18, border: 0, borderRadius: 9, padding: "10px 14px", background: completedSections.includes(activeSection.key) ? "#edf7f0" : "#4b267d", color: completedSections.includes(activeSection.key) ? "#176b40" : "#fff", fontWeight: 700, cursor: "pointer" }}>
+              <CheckCircle2 size={16} /> {saving ? "Saving…" : completedSections.includes(activeSection.key) ? "Section completed" : questions.length ? "Complete check to finish section" : "Mark section complete"}
             </button>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 30, borderTop: "1px solid #eee9f2", paddingTop: 16 }}>
               <button type="button" disabled={activeIndex === 0 || saving} onClick={() => void moveTo(activeIndex - 1)} style={navButton}><ArrowLeft size={15} /> Previous</button>
@@ -137,7 +182,7 @@ function LessonReaderContent() {
           <div><strong style={{ color: "#30243b" }}>{completed ? "Lesson completed" : "Keep going at your pace"}</strong><p style={{ color: "#6b6472", margin: "5px 0 0", fontSize: 13 }}>Lesson completion records learning activity. It does not automatically change your verified mastery.</p></div>
           <button type="button" disabled={!allDone || saving || completed} onClick={() => void completeLesson()} style={{ display: "inline-flex", alignItems: "center", gap: 8, border: 0, borderRadius: 9, padding: "11px 14px", background: allDone && !completed ? "#176b40" : "#b9afc4", color: "#fff", fontWeight: 700, cursor: allDone && !completed ? "pointer" : "not-allowed" }}><CheckCircle2 size={16} /> {completed ? "Completed" : "Complete lesson"}</button>
         </section>
-        <section style={{ marginTop: 16, display: "flex", alignItems: "center", gap: 10, color: "#6b6472", fontSize: 13 }}><Sparkles size={18} color="#4b267d" /> Need a clearer explanation? <Link href="/tutor" style={{ color: "#4b267d", fontWeight: 700 }}>Ask SAGE Tutor</Link></section>
+        <section style={{ marginTop: 16, display: "flex", alignItems: "center", gap: 10, color: "#6b6472", fontSize: 13 }}><Sparkles size={18} color="#4b267d" /> Need a clearer explanation? <Link href={`/tutor?lesson=${encodeURIComponent(lesson.title)}&subject=${encodeURIComponent(lesson.subject)}&topic=${encodeURIComponent(lesson.topic)}`} style={{ color: "#4b267d", fontWeight: 700 }}>Ask SAGE Tutor</Link></section>
       </main>
     </AppShell>
   );
@@ -149,3 +194,6 @@ function GraduationCapIcon() {
 
 const shell: React.CSSProperties = { maxWidth: 1050, margin: "0 auto", padding: "12px 0 44px" };
 const navButton: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 7, border: "1px solid #d8cde3", borderRadius: 9, padding: "9px 12px", background: "#fff", color: "#4b267d", fontWeight: 700, cursor: "pointer" };
+const activityPanel: React.CSSProperties = { background: "#faf8fc", border: "1px solid #e8e1ef", borderRadius: 11, padding: 15, marginTop: 18 };
+const activityHeading: React.CSSProperties = { color: "#30243b", fontSize: 16, margin: "0 0 8px" };
+const activityText: React.CSSProperties = { color: "#4c4058", fontSize: 14, lineHeight: 1.7, whiteSpace: "pre-wrap" };
