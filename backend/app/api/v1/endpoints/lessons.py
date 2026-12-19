@@ -216,7 +216,18 @@ def generate_lesson_draft(request: GenerateLessonDraftRequest, db: Session = Dep
     version = LessonVersion(
         lesson_id=lesson.id,
         version_number=1,
-        content={"sections": sections},
+        content={"sections": sections, "metadata": {
+            "curriculum": request.curriculum.strip(),
+            "education_level": request.education_level.strip(),
+            "subject": request.subject.strip(),
+            "topic": request.topic.strip(),
+            "subtopic": request.subtopic.strip() if request.subtopic else None,
+            "title": request.title.strip(),
+            "summary": content["summary"].strip()[:2000],
+            "learning_objectives": [str(item).strip()[:300] for item in generated_objectives[:12] if str(item).strip()],
+            "estimated_minutes": request.estimated_minutes,
+            "access_type": request.access_type,
+        }},
         status="draft",
         requested_publication_scope="institution" if institution_id else "platform",
         created_by_user_id=actor.id,
@@ -258,7 +269,18 @@ def create_lesson(request: LessonContentRequest, db: Session = Depends(get_authe
     version = LessonVersion(
         lesson_id=lesson.id,
         version_number=1,
-        content=request.content,
+        content={"sections": request.content["sections"], "metadata": {
+            "curriculum": request.curriculum.strip(),
+            "education_level": request.education_level.strip(),
+            "subject": request.subject.strip(),
+            "topic": request.topic.strip(),
+            "subtopic": request.subtopic.strip() if request.subtopic else None,
+            "title": request.title.strip(),
+            "summary": request.summary.strip(),
+            "learning_objectives": request.learning_objectives,
+            "estimated_minutes": request.estimated_minutes,
+            "access_type": request.access_type,
+        }},
         status="draft",
         requested_publication_scope="institution" if institution_id else "platform",
         created_by_user_id=actor.id,
@@ -319,22 +341,22 @@ def create_lesson_version(lesson_id: UUID, request: LessonContentRequest, db: Se
     version = LessonVersion(
         lesson_id=lesson.id,
         version_number=(latest.version_number + 1) if latest else 1,
-        content=request.content,
+        content={"sections": request.content["sections"], "metadata": {
+            "curriculum": request.curriculum.strip(),
+            "education_level": request.education_level.strip(),
+            "subject": request.subject.strip(),
+            "topic": request.topic.strip(),
+            "subtopic": request.subtopic.strip() if request.subtopic else None,
+            "title": request.title.strip(),
+            "summary": request.summary.strip(),
+            "learning_objectives": request.learning_objectives,
+            "estimated_minutes": request.estimated_minutes,
+            "access_type": request.access_type,
+        }},
         status="draft",
         requested_publication_scope="institution" if lesson.institution_id else "platform",
         created_by_user_id=actor.id,
     )
-    lesson.curriculum = request.curriculum.strip()
-    lesson.education_level = request.education_level.strip()
-    lesson.subject = request.subject.strip()
-    lesson.topic = request.topic.strip()
-    lesson.subtopic = request.subtopic.strip() if request.subtopic else None
-    lesson.title = request.title.strip()
-    lesson.slug = _slug(request.title)
-    lesson.summary = request.summary.strip()
-    lesson.learning_objectives = request.learning_objectives
-    lesson.estimated_minutes = request.estimated_minutes
-    lesson.access_type = request.access_type
     db.add(version)
     db.commit()
     db.refresh(version)
@@ -413,6 +435,19 @@ def review_lesson(version_id: UUID, request: ReviewLessonRequest, db: Session = 
         version.status = "published"
         version.published_at = now
         lesson.publication_scope = version.requested_publication_scope
+        metadata = version.content.get("metadata", {})
+        if metadata:
+            lesson.curriculum = metadata.get("curriculum", lesson.curriculum)
+            lesson.education_level = metadata.get("education_level", lesson.education_level)
+            lesson.subject = metadata.get("subject", lesson.subject)
+            lesson.topic = metadata.get("topic", lesson.topic)
+            lesson.subtopic = metadata.get("subtopic")
+            lesson.title = metadata.get("title", lesson.title)
+            lesson.slug = _slug(lesson.title)
+            lesson.summary = metadata.get("summary", lesson.summary)
+            lesson.learning_objectives = metadata.get("learning_objectives", lesson.learning_objectives)
+            lesson.estimated_minutes = metadata.get("estimated_minutes", lesson.estimated_minutes)
+            lesson.access_type = metadata.get("access_type", lesson.access_type)
     elif request.decision == "rejected":
         version.status = "rejected"
     else:
