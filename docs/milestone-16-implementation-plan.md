@@ -1,0 +1,39 @@
+# Milestone 16 — Implementation foundation
+
+## Product rules
+
+- Teachers may create manually authored lessons or AI-generated drafts.
+- Independent teachers own their lessons. Institutional teachers create institution-owned lessons.
+- Institution Admins review only lessons owned by their own institution.
+- SAGE Superadmins can review all lessons, including independent-teacher lessons.
+- Institution-only publication requires Institution Admin approval.
+- Platform-wide publication requires SAGE Superadmin approval. An Institution Admin cannot publish institutional material to the platform-wide library.
+- A lesson version is immutable once published. Material edits create a new version and require review.
+- Students can access only published versions and must pass the lesson's entitlement rule.
+- Lesson progress is tied to the exact lesson version. A later version must not erase prior progress.
+- Lesson completion is learning activity, not verified mastery evidence.
+
+## Hybrid access
+
+- `free`: available to authenticated students, subject to published status.
+- `institution`: available only to students in the owning institution.
+- `subscription`: requires a current per-user access grant. The grant model is a billing integration seam; this milestone does not implement payment processing.
+
+## Review authority
+
+| Content | Institution Admin | SAGE Superadmin |
+| --- | --- | --- |
+| Institution-only lesson belonging to own institution | Approve/reject/request changes | Approve/reject/request changes |
+| Institution lesson requesting platform-wide publication | Cannot publish platform-wide | Approve/reject/request changes |
+| Independent teacher lesson | No access | Approve/reject/request changes |
+| Other institution's lesson | No access | Approve/reject/request changes |
+
+An approval event is append-only and records reviewer identity, reviewer role, decision, notes and timestamp. Review endpoints must re-check active user status and institution scope in the backend; UI visibility is not an authorization control.
+
+## First implementation slice
+
+The initial schema introduces lesson ownership, versioned JSON content, immutable review events, version-specific learner progress and subscription/manual access grants. API and UI work should build on these models in subsequent slices. Existing learner and assessment records must not be deleted or rewritten.
+
+## Study Planner follow-up
+
+The current planner page already appends the API-confirmed create response and applies API-confirmed update/delete responses to local state. Reproduce the reported refresh-only issue with the live workflow before changing this code; avoid replacing working state management without a failing test or confirmed reproduction.
