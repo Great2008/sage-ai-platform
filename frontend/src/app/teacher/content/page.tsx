@@ -116,7 +116,6 @@ export default function TeacherContentPage() {
       setError("Only draft lessons or versions returned for changes can be edited.");
       return;
     }
-    const metadata = lesson.version.content.metadata ?? {};
     setEditingLessonId(lesson.id);
     setTitle(lesson.title);
     setCurriculum(lesson.curriculum);
