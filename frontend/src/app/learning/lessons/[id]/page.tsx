@@ -43,7 +43,7 @@ function LessonReaderContent() {
     return () => { active = false; };
   }, [lessonId]);
 
-  const sections = lesson?.version?.content.sections ?? [];
+  const sections = useMemo(() => lesson?.version?.content.sections ?? [], [lesson]);
   const activeIndex = useMemo(() => {
     const index = sections.findIndex((section) => section.key === currentKey);
     return index >= 0 ? index : 0;
