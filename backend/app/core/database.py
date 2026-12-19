@@ -66,11 +66,16 @@ def initialize_database():
     if engine is not None:
         return engine
 
-    # SQLAlchemy URL query values are strings. Psycopg requires
-    # prepare_threshold to be an integer, so pass it through connect_args.
+    # Supabase transaction poolers can route successive transactions to
+    # different PostgreSQL connections. Psycopg's automatic prepared
+    # statements are connection-local, so reusing their names through a
+    # transaction pooler can produce DuplicatePreparedStatement and
+    # InvalidSqlStatementName errors. Disable automatic preparation by
+    # default; an explicit URL query parameter can opt back in when using a
+    # session/direct connection.
     database_url = make_url(_application_database_url())
     query = dict(database_url.query)
-    connect_args = {}
+    connect_args = {"prepare_threshold": None}
     prepare_threshold = query.pop("prepare_threshold", None)
     if prepare_threshold is not None:
         try:
