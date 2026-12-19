@@ -32,6 +32,19 @@ class LessonContentRequest(BaseModel):
     access_type: str = Field(default="free", pattern="^(free|subscription|institution)$")
     content: dict
 
+    @field_validator("curriculum", "education_level", "subject", "topic", "title", "summary")
+    @classmethod
+    def trim_required_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("This field cannot be blank.")
+        return cleaned
+
+    @field_validator("subtopic")
+    @classmethod
+    def trim_subtopic(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
+
     @field_validator("learning_objectives")
     @classmethod
     def validate_objectives(cls, value: list[str]) -> list[str]:
@@ -46,9 +59,23 @@ class LessonContentRequest(BaseModel):
         sections = value.get("sections")
         if not isinstance(sections, list) or not sections:
             raise ValueError("Lesson content must include at least one structured section.")
+        keys = []
         for section in sections:
-            if not isinstance(section, dict) or not isinstance(section.get("key"), str) or not isinstance(section.get("type"), str):
-                raise ValueError("Every lesson section must have a string key and type.")
+            if (
+                not isinstance(section, dict)
+                or not isinstance(section.get("key"), str)
+                or not section["key"].strip()
+                or not isinstance(section.get("type"), str)
+                or not section["type"].strip()
+                or not isinstance(section.get("title"), str)
+                or not section["title"].strip()
+                or not isinstance(section.get("body"), str)
+                or not section["body"].strip()
+            ):
+                raise ValueError("Every lesson section must have a key, type, title and body.")
+            keys.append(section["key"].strip())
+        if len(keys) != len(set(keys)):
+            raise ValueError("Lesson section keys must be unique.")
         return value
 
 
@@ -63,6 +90,19 @@ class GenerateLessonDraftRequest(BaseModel):
     estimated_minutes: int = Field(default=30, ge=1, le=600)
     access_type: str = Field(default="free", pattern="^(free|subscription|institution)$")
     learning_objectives: list[str] = Field(default_factory=list, max_length=12)
+
+    @field_validator("curriculum", "education_level", "subject", "topic", "title")
+    @classmethod
+    def trim_required_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("This field cannot be blank.")
+        return cleaned
+
+    @field_validator("subtopic")
+    @classmethod
+    def trim_subtopic(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
 
 
 class SubmitLessonRequest(BaseModel):
@@ -335,6 +375,8 @@ def create_lesson_version(lesson_id: UUID, request: LessonContentRequest, db: Se
         raise HTTPException(status_code=404, detail="Lesson not found.")
     if actor.role == "institution_admin" and lesson.institution_id != actor.institution_id:
         raise HTTPException(status_code=404, detail="Lesson not found.")
+    if request.access_type == "institution" and lesson.institution_id is None:
+        raise HTTPException(status_code=422, detail="Institution-only lessons must belong to an institution.")
     latest = db.query(LessonVersion).filter(
         LessonVersion.lesson_id == lesson.id
     ).order_by(desc(LessonVersion.version_number)).first()
