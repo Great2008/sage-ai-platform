@@ -31,7 +31,6 @@ class LessonContentRequest(BaseModel):
     estimated_minutes: int = Field(default=30, ge=1, le=600)
     access_type: str = Field(default="free", pattern="^(free|subscription|institution)$")
     content: dict
-    content_source: str = Field(default="teacher", pattern="^(teacher|ai)$")
 
     @field_validator("learning_objectives")
     @classmethod
@@ -250,7 +249,7 @@ def create_lesson(request: LessonContentRequest, db: Session = Depends(get_authe
         summary=request.summary.strip(),
         learning_objectives=request.learning_objectives,
         estimated_minutes=request.estimated_minutes,
-        content_source=request.content_source,
+        content_source="teacher",
         access_type=request.access_type,
         publication_scope="institution" if institution_id else "platform",
     )
@@ -335,7 +334,6 @@ def create_lesson_version(lesson_id: UUID, request: LessonContentRequest, db: Se
     lesson.summary = request.summary.strip()
     lesson.learning_objectives = request.learning_objectives
     lesson.estimated_minutes = request.estimated_minutes
-    lesson.content_source = request.content_source
     lesson.access_type = request.access_type
     db.add(version)
     db.commit()
