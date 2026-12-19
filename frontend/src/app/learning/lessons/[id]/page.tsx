@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import AppShell from "@/components/layout/AppShell";
@@ -8,6 +8,10 @@ import { getPublishedSageLesson, getMySageLessonProgress, saveSageLessonProgress
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Circle, Clock3, Sparkles } from "lucide-react";
 
 export default function LessonReaderPage() {
+  return <Suspense fallback={<AppShell title="Lesson"><main style={shell}>Loading lesson…</main></AppShell>}><LessonReaderContent /></Suspense>;
+}
+
+function LessonReaderContent() {
   const params = useParams<{ id: string }>();
   const lessonId = params.id;
   const [lesson, setLesson] = useState<SageLesson | null>(null);
