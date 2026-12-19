@@ -61,6 +61,43 @@ class LessonRequestValidationTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             LessonContentRequest(**payload)
 
+    def test_lesson_rejects_invalid_comprehension_question_options(self):
+        payload = self.valid_content()
+        payload["content"]["sections"][0]["questions"] = [{
+            "prompt": "Which value is a variable?",
+            "options": ["x"],
+            "correct_answer": 0,
+            "explanation": "A variable represents a value.",
+        }]
+        with self.assertRaises(ValidationError):
+            LessonContentRequest(**payload)
+
+    def test_lesson_rejects_out_of_range_correct_answer(self):
+        payload = self.valid_content()
+        payload["content"]["sections"][0]["questions"] = [{
+            "prompt": "Which value is a variable?",
+            "options": ["x", "4"],
+            "correct_answer": 2,
+            "explanation": "A variable represents a value.",
+        }]
+        with self.assertRaises(ValidationError):
+            LessonContentRequest(**payload)
+
+    def test_lesson_accepts_valid_examples_practice_and_questions(self):
+        payload = self.valid_content()
+        payload["content"]["sections"][0].update({
+            "examples": [{"title": "Example", "body": "Let x equal 2."}],
+            "practice": [{"prompt": "Find x.", "hint": "Look at the equation."}],
+            "questions": [{
+                "prompt": "Which is a variable?",
+                "options": ["x", "5"],
+                "correct_answer": 0,
+                "explanation": "x represents an unknown value.",
+            }],
+        })
+        request = LessonContentRequest(**payload)
+        self.assertEqual(len(request.content["sections"][0]["questions"]), 1)
+
     def test_ai_draft_request_trims_required_text(self):
         request = GenerateLessonDraftRequest(
             curriculum="  Nigerian Curriculum ",
