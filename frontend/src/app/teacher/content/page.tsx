@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import {
-  createSageLesson, generateSageLessonDraft, getManagedSageLessons,
+  createSageLesson, createSageLessonVersion, generateSageLessonDraft, getManagedSageLessons,
   submitSageLesson, getAuthenticatedProfile, type SageLesson, type SageLessonInput,
 } from "@/lib/api";
 import { BookOpen, Sparkles, Plus, Send, RefreshCw } from "lucide-react";
@@ -23,6 +23,7 @@ export default function TeacherContentPage() {
   const [lessons, setLessons] = useState<SageLesson[]>([]);
   const [role, setRole] = useState<string | null>(null);
   const [scopeByLesson, setScopeByLesson] = useState<Record<string, "institution" | "platform">>({});
+  const [editingLessonId, setEditingLessonId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -73,9 +74,16 @@ export default function TeacherContentPage() {
         learning_objectives: objectives.split("\n").map((item) => item.trim()).filter(Boolean),
         content: parsed,
       };
-      const result = await createSageLesson(input);
-      setLessons((current) => [result.lesson, ...current]);
-      setNotice("Lesson draft saved. It is not visible to students until approved and published.");
+      if (editingLessonId) {
+        await createSageLessonVersion(editingLessonId, input);
+        setEditingLessonId(null);
+        setNotice("A new lesson version has been saved as a draft. The published version remains unchanged until approval.");
+        await loadLessons();
+      } else {
+        const result = await createSageLesson(input);
+        setLessons((current) => [result.lesson, ...current]);
+        setNotice("Lesson draft saved. It is not visible to students until approved and published.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the lesson draft. Check the lesson structure.");
     } finally {
@@ -101,6 +109,29 @@ export default function TeacherContentPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  function editLesson(lesson: SageLesson) {
+    if (!lesson.version || !["draft", "changes_requested"].includes(lesson.version.status)) {
+      setError("Only draft lessons or versions returned for changes can be edited.");
+      return;
+    }
+    const metadata = lesson.version.content.metadata ?? {};
+    setEditingLessonId(lesson.id);
+    setTitle(lesson.title);
+    setCurriculum(lesson.curriculum);
+    setLevel(lesson.education_level);
+    setSubject(lesson.subject);
+    setTopic(lesson.topic);
+    setSubtopic(lesson.subtopic ?? "");
+    setDuration(String(lesson.estimated_minutes));
+    setAccess(lesson.access_type);
+    setSummary(lesson.summary);
+    setObjectives(lesson.learning_objectives.join("\\n"));
+    setSections(JSON.stringify({ sections: lesson.version.content.sections }, null, 2));
+    setNotice("Editing this draft. Saving will create a new version; published versions are never overwritten.");
+    setError("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function submit(lesson: SageLesson) {
@@ -132,7 +163,7 @@ export default function TeacherContentPage() {
 
         <form onSubmit={createManual} style={{ background: "#fff", border: "1px solid #e8e1ef", borderRadius: 16, padding: 22, marginBottom: 26 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 18 }}>
-            <BookOpen color="#4b267d" size={22} /><h2 style={{ margin: 0, color: "#30243b", fontSize: 19 }}>Create a lesson</h2>
+            <BookOpen color="#4b267d" size={22} /><h2 style={{ margin: 0, color: "#30243b", fontSize: 19 }}>{editingLessonId ? "Edit lesson draft" : "Create a lesson"}</h2>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 13 }}>
             <label style={field}>Lesson title<input style={input} required minLength={3} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
@@ -148,7 +179,8 @@ export default function TeacherContentPage() {
           <label style={{ ...field, marginTop: 14 }}>Learning objectives (one per line)<textarea style={{ ...input, minHeight: 90 }} required value={objectives} onChange={(e) => setObjectives(e.target.value)} placeholder={"Explain the key concept\nApply the concept to an example"} /></label>
           <label style={{ ...field, marginTop: 14 }}>Structured lesson sections (JSON)<textarea style={{ ...input, minHeight: 260, fontFamily: "monospace", fontSize: 12 }} required value={sections} onChange={(e) => setSections(e.target.value)} /></label>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 17 }}>
-            <button disabled={saving} type="submit" style={primary}><Plus size={16} /> {saving ? "Saving…" : "Save teacher draft"}</button>
+            <button disabled={saving} type="submit" style={primary}><Plus size={16} /> {saving ? "Saving…" : editingLessonId ? "Save new version" : "Save teacher draft"}</button>
+            {editingLessonId && <button disabled={saving} type="button" style={secondary} onClick={() => { setEditingLessonId(null); setNotice("Editing cancelled."); }}>Cancel editing</button>}
             <button disabled={saving} type="button" onClick={() => void generateDraft()} style={secondary}><Sparkles size={16} /> Generate with SAGE AI</button>
           </div>
         </form>
@@ -169,6 +201,7 @@ export default function TeacherContentPage() {
                 </div>
                 {lesson.version && ["draft", "changes_requested"].includes(lesson.version.status) && (
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <button type="button" disabled={saving} onClick={() => editLesson(lesson)} style={secondary}>Edit draft</button>
                     {lesson.institution_id && role !== "institution_admin" ? (
                       <select aria-label="Publication scope" value={scopeByLesson[lesson.id] ?? lesson.publication_scope} onChange={(event) => setScopeByLesson((current) => ({ ...current, [lesson.id]: event.target.value as "institution" | "platform" }))} style={{ ...input, width: "auto" }}>
                         <option value="institution">Institution only</option>
