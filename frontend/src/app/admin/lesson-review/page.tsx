@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import { getSageLessonReviewQueue, reviewSageLesson, type SageLesson } from "@/lib/api";
-import { BookOpen, CheckCircle2, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import { CheckCircle2, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 
 export default function LessonReviewPage() {
   const [items, setItems] = useState<SageLesson[]>([]);
@@ -23,7 +23,7 @@ export default function LessonReviewPage() {
     } finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
   async function decide(lesson: SageLesson, decision: "approved" | "rejected" | "changes_requested") {
     if (!lesson.version) return;
