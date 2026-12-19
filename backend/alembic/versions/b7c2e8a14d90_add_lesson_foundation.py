@@ -165,7 +165,10 @@ def upgrade() -> None:
                       WHERE lv.lesson_id = l.id AND lv.status = 'published'
                   )
                   AND (
-                      l.access_type = 'free'
+                      (l.access_type = 'free' AND (
+                          l.publication_scope = 'platform'
+                          OR viewer.institution_id = l.institution_id
+                      ))
                       OR (l.access_type = 'institution' AND viewer.institution_id = l.institution_id)
                       OR (l.access_type = 'subscription' AND EXISTS (
                           SELECT 1 FROM lesson_access_grants g
