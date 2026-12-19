@@ -170,7 +170,9 @@ def upgrade() -> None:
                           OR viewer.institution_id = l.institution_id
                       ))
                       OR (l.access_type = 'institution' AND viewer.institution_id = l.institution_id)
-                      OR (l.access_type = 'subscription' AND EXISTS (
+                      OR (l.access_type = 'subscription'
+                          AND (l.publication_scope = 'platform' OR viewer.institution_id = l.institution_id)
+                          AND EXISTS (
                           SELECT 1 FROM lesson_access_grants g
                           WHERE g.lesson_id = l.id AND g.user_id = viewer.id
                             AND g.valid_from <= now()
