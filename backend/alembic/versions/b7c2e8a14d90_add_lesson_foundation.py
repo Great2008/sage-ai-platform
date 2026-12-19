@@ -263,14 +263,14 @@ def upgrade() -> None:
         CREATE FUNCTION sage_prevent_published_lesson_version_edit()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $
+        AS $sage$
         BEGIN
             IF OLD.status = 'published' THEN
                 RAISE EXCEPTION 'Published lesson versions are immutable; create a new version.';
             END IF;
             RETURN NEW;
         END;
-        $;
+        $sage$;
         CREATE TRIGGER trg_sage_immutable_published_lesson_version
         BEFORE UPDATE ON lesson_versions
         FOR EACH ROW EXECUTE FUNCTION sage_prevent_published_lesson_version_edit();
