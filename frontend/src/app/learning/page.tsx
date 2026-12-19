@@ -28,16 +28,19 @@ export default function LearningPage() {
     return () => { active = false; };
   }, []);
 
+  const currentProgress = progress.filter(
+    (item) => item.progress.lesson_version_id === item.lesson.version?.id,
+  );
   const progressByLesson = useMemo(
-    () => new Map(progress.map((item) => [item.lesson.id, item.progress])),
-    [progress],
+    () => new Map(currentProgress.map((item) => [item.lesson.id, item.progress])),
+    [currentProgress],
   );
   const filtered = lessons.filter((lesson) => {
     const term = search.trim().toLowerCase();
     return !term || [lesson.title, lesson.subject, lesson.topic, lesson.summary].some((value) => value.toLowerCase().includes(term));
   });
-  const completed = progress.filter((item) => item.progress.status === "completed").length;
-  const ongoing = progress.filter((item) => item.progress.status === "in_progress").length;
+  const completed = currentProgress.filter((item) => item.progress.status === "completed").length;
+  const ongoing = currentProgress.filter((item) => item.progress.status === "in_progress").length;
 
   return (
     <AppShell title="My Learning">
@@ -68,11 +71,11 @@ export default function LearningPage() {
 
         {error && <div className="learning-empty" role="alert"><h3>We couldn't load your lessons</h3><p>{error}</p></div>}
 
-        {progress.some((item) => item.progress.status === "in_progress") && (
+        {currentProgress.some((item) => item.progress.status === "in_progress") && (
           <section className="learning-section">
             <div className="learning-section-heading"><div><h3>Continue learning</h3><p>Pick up from your saved lesson progress.</p></div></div>
             <div className="learning-course-grid">
-              {progress.filter((item) => item.progress.status === "in_progress").slice(0, 4).map((item) => (
+              {currentProgress.filter((item) => item.progress.status === "in_progress").slice(0, 4).map((item) => (
                 <article className="learning-course-card" key={item.lesson.id}>
                   <div className="learning-course-top"><div className="learning-course-icon purple"><BookOpen size={23} /></div><span className="learning-status">In progress</span></div>
                   <div className="learning-course-content"><span className="learning-course-topic">{item.lesson.subject} · {item.lesson.topic}</span><h3>{item.lesson.title}</h3><p>{item.lesson.summary}</p></div>
