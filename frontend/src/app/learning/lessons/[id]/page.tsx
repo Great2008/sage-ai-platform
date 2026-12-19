@@ -28,7 +28,10 @@ function LessonReaderContent() {
       .then(([result, saved]) => {
         if (!active) return;
         setLesson(result.lesson);
-        const previous = saved.items.find((item) => item.lesson.id === lessonId);
+        const previous = saved.items.find((item) =>
+          item.lesson.id === lessonId &&
+          item.progress.lesson_version_id === result.lesson.version?.id
+        );
         if (previous) {
           setCompletedSections(previous.progress.completed_sections);
           setCurrentKey(previous.progress.current_section_key);
