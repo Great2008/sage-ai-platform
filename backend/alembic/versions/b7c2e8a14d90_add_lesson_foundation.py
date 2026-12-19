@@ -143,155 +143,218 @@ def upgrade() -> None:
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
 
     op.execute("""
+        CREATE FUNCTION sage_can_access_lesson(target_lesson_id uuid)
+        RETURNS boolean
+        LANGUAGE sql
+        STABLE
+        SECURITY DEFINER
+        SET search_path = public, pg_temp
+        AS $$
+            SELECT EXISTS (
+                SELECT 1
+                FROM lessons l
+                JOIN users viewer
+                  ON viewer.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                WHERE l.id = target_lesson_id
+                  AND l.is_active = true
+                  AND viewer.is_active = true
+                  AND viewer.role = 'student'
+                  AND EXISTS (
+                      SELECT 1 FROM lesson_versions lv
+                      WHERE lv.lesson_id = l.id AND lv.status = 'published'
+                  )
+                  AND (
+                      l.access_type = 'free'
+                      OR (l.access_type = 'institution' AND viewer.institution_id = l.institution_id)
+                      OR (l.access_type = 'subscription' AND EXISTS (
+                          SELECT 1 FROM lesson_access_grants g
+                          WHERE g.lesson_id = l.id AND g.user_id = viewer.id
+                            AND g.valid_from <= now()
+                            AND (g.valid_until IS NULL OR g.valid_until > now())
+                      ))
+                  )
+            )
+        $$;
+        REVOKE ALL ON FUNCTION sage_can_access_lesson(uuid) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION sage_can_access_lesson(uuid) TO sage_app;
+
         CREATE POLICY sage_lessons_select ON lessons FOR SELECT TO sage_app
         USING (
-            owner_user_id IN (SELECT id FROM users WHERE auth_user_id::text = current_setting('sage.auth_user_id', true))
-            OR EXISTS (SELECT 1 FROM users u WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND u.role = 'sage_superadmin')
+            owner_user_id IN (SELECT id FROM users
+                WHERE auth_user_id::text = current_setting('sage.auth_user_id', true) AND is_active = true)
+            OR EXISTS (SELECT 1 FROM users u
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'sage_superadmin')
             OR (institution_id IS NOT NULL AND EXISTS (SELECT 1 FROM users u
                 WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND u.role = 'institution_admin' AND u.institution_id = lessons.institution_id))
-            OR (is_active = true AND EXISTS (
-                SELECT 1 FROM lesson_versions lv JOIN users viewer
-                  ON viewer.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                WHERE lv.lesson_id = lessons.id AND lv.status = 'published'
-                  AND viewer.is_active = true AND viewer.role = 'student'
-                  AND (
-                    lessons.access_type = 'free'
-                    OR (lessons.access_type = 'institution' AND viewer.institution_id = lessons.institution_id)
-                    OR (lessons.access_type = 'subscription' AND EXISTS (
-                        SELECT 1 FROM lesson_access_grants grant_row
-                        WHERE grant_row.lesson_id = lessons.id AND grant_row.user_id = viewer.id
-                          AND grant_row.valid_from <= now()
-                          AND (grant_row.valid_until IS NULL OR grant_row.valid_until > now())
-                    ))
-                  )
-            ))
+                  AND u.is_active = true AND u.role = 'institution_admin'
+                  AND u.institution_id = lessons.institution_id))
+            OR sage_can_access_lesson(id)
         );
         CREATE POLICY sage_lessons_insert ON lessons FOR INSERT TO sage_app
         WITH CHECK (EXISTS (SELECT 1 FROM users u
             WHERE u.id = lessons.owner_user_id
-            AND u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-            AND u.is_active = true AND u.role IN ('teacher', 'institution_admin', 'sage_superadmin')
-            AND (u.role = 'sage_superadmin' OR u.institution_id IS NOT DISTINCT FROM lessons.institution_id)));
+              AND u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+              AND u.is_active = true
+              AND u.role IN ('teacher', 'institution_admin', 'sage_superadmin')
+              AND (u.role = 'sage_superadmin' OR u.institution_id IS NOT DISTINCT FROM lessons.institution_id)));
         CREATE POLICY sage_lessons_update ON lessons FOR UPDATE TO sage_app
-        USING (owner_user_id IN (SELECT id FROM users WHERE auth_user_id::text = current_setting('sage.auth_user_id', true))
-            OR EXISTS (SELECT 1 FROM users u WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND u.role = 'sage_superadmin')
+        USING (
+            owner_user_id IN (SELECT id FROM users
+                WHERE auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND is_active = true AND role IN ('teacher', 'institution_admin'))
+            OR EXISTS (SELECT 1 FROM users u
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'sage_superadmin')
             OR (institution_id IS NOT NULL AND EXISTS (SELECT 1 FROM users u
                 WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND u.role = 'institution_admin' AND u.institution_id = lessons.institution_id)))
+                  AND u.is_active = true AND u.role = 'institution_admin'
+                  AND u.institution_id = lessons.institution_id))
+        )
         WITH CHECK (
             EXISTS (SELECT 1 FROM users owner WHERE owner.id = lessons.owner_user_id
                 AND owner.is_active = true
                 AND (owner.role = 'sage_superadmin' OR owner.institution_id IS NOT DISTINCT FROM lessons.institution_id))
             AND (
-                owner_user_id IN (SELECT id FROM users WHERE auth_user_id::text = current_setting('sage.auth_user_id', true))
-                OR EXISTS (SELECT 1 FROM users admin WHERE admin.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                    AND admin.is_active = true AND admin.role = 'sage_superadmin')
+                owner_user_id IN (SELECT id FROM users
+                    WHERE auth_user_id::text = current_setting('sage.auth_user_id', true)
+                      AND is_active = true)
+                OR EXISTS (SELECT 1 FROM users admin
+                    WHERE admin.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                      AND admin.is_active = true AND admin.role = 'sage_superadmin')
                 OR (institution_id IS NOT NULL AND EXISTS (SELECT 1 FROM users admin
                     WHERE admin.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                    AND admin.is_active = true AND admin.role = 'institution_admin'
-                    AND admin.institution_id = lessons.institution_id))
+                      AND admin.is_active = true AND admin.role = 'institution_admin'
+                      AND admin.institution_id = lessons.institution_id))
             )
         );
 
         CREATE POLICY sage_lesson_versions_select ON lesson_versions FOR SELECT TO sage_app
-        USING (EXISTS (SELECT 1 FROM lessons l WHERE l.id = lesson_versions.lesson_id
-            AND (l.owner_user_id IN (SELECT id FROM users WHERE auth_user_id::text = current_setting('sage.auth_user_id', true))
-              OR EXISTS (SELECT 1 FROM users u WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND u.role = 'sage_superadmin')
-              OR (l.institution_id IS NOT NULL AND EXISTS (SELECT 1 FROM users u
-                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND u.role = 'institution_admin' AND u.institution_id = l.institution_id))
-              OR (lesson_versions.status = 'published' AND EXISTS (
-                SELECT 1 FROM users viewer WHERE viewer.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                  AND viewer.is_active = true AND viewer.role = 'student'
-                  AND (l.access_type = 'free'
-                    OR (l.access_type = 'institution' AND viewer.institution_id = l.institution_id)
-                    OR (l.access_type = 'subscription' AND EXISTS (
-                        SELECT 1 FROM lesson_access_grants grant_row WHERE grant_row.lesson_id = l.id
-                          AND grant_row.user_id = viewer.id AND grant_row.valid_from <= now()
-                          AND (grant_row.valid_until IS NULL OR grant_row.valid_until > now())
-                    )))
-            ))));
+        USING (
+            EXISTS (SELECT 1 FROM lessons l WHERE l.id = lesson_versions.lesson_id
+                AND (l.owner_user_id IN (SELECT id FROM users
+                        WHERE auth_user_id::text = current_setting('sage.auth_user_id', true) AND is_active = true)
+                  OR EXISTS (SELECT 1 FROM users u
+                        WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                          AND u.is_active = true AND u.role = 'sage_superadmin')
+                  OR (l.institution_id IS NOT NULL AND EXISTS (SELECT 1 FROM users u
+                        WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                          AND u.is_active = true AND u.role = 'institution_admin'
+                          AND u.institution_id = l.institution_id)))
+            )
+            OR (status = 'published' AND sage_can_access_lesson(lesson_id))
+        );
         CREATE POLICY sage_lesson_versions_insert ON lesson_versions FOR INSERT TO sage_app
-        WITH CHECK (created_by_user_id IN (SELECT id FROM users u
-            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-            AND u.is_active = true AND u.role IN ('teacher', 'institution_admin', 'sage_superadmin'))
+        WITH CHECK (
+            created_by_user_id IN (SELECT id FROM users
+                WHERE auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND is_active = true AND role IN ('teacher', 'institution_admin', 'sage_superadmin'))
             AND EXISTS (SELECT 1 FROM lessons l JOIN users actor
                 ON actor.auth_user_id::text = current_setting('sage.auth_user_id', true)
                 WHERE l.id = lesson_versions.lesson_id AND actor.is_active = true
-                AND (actor.role = 'sage_superadmin'
-                  OR (actor.id = l.owner_user_id AND actor.institution_id IS NOT DISTINCT FROM l.institution_id)
-                  OR (actor.role = 'institution_admin' AND actor.institution_id = l.institution_id))));
+                  AND (actor.role = 'sage_superadmin'
+                    OR (actor.id = l.owner_user_id AND actor.institution_id IS NOT DISTINCT FROM l.institution_id)
+                    OR (actor.role = 'institution_admin' AND actor.institution_id = l.institution_id)))
+        );
         CREATE POLICY sage_lesson_versions_update ON lesson_versions FOR UPDATE TO sage_app
-        USING (created_by_user_id IN (SELECT id FROM users WHERE auth_user_id::text = current_setting('sage.auth_user_id', true))
-            OR EXISTS (SELECT 1 FROM users u WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND u.role = 'sage_superadmin')
+        USING (
+            created_by_user_id IN (SELECT id FROM users
+                WHERE auth_user_id::text = current_setting('sage.auth_user_id', true) AND is_active = true)
+            OR EXISTS (SELECT 1 FROM users u
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'sage_superadmin')
             OR EXISTS (SELECT 1 FROM lessons l JOIN users u ON u.institution_id = l.institution_id
-                WHERE l.id = lesson_versions.lesson_id AND u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND u.role = 'institution_admin'))
-        WITH CHECK (created_by_user_id IN (SELECT id FROM users WHERE auth_user_id::text = current_setting('sage.auth_user_id', true))
-            OR EXISTS (SELECT 1 FROM users u WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND (
-                u.role = 'sage_superadmin'
-                OR (u.role = 'institution_admin' AND EXISTS (
-                    SELECT 1 FROM lesson_versions lv JOIN lessons l ON l.id = lv.lesson_id
-                    WHERE lv.id = lesson_review_events.lesson_version_id
-                      AND lv.requested_publication_scope = 'institution'
-                      AND l.institution_id = u.institution_id
-                ))
-            )));
+                WHERE l.id = lesson_versions.lesson_id
+                  AND u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'institution_admin')
+        )
+        WITH CHECK (
+            created_by_user_id IN (SELECT id FROM users
+                WHERE auth_user_id::text = current_setting('sage.auth_user_id', true) AND is_active = true)
+            OR EXISTS (SELECT 1 FROM users u
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'sage_superadmin')
+            OR EXISTS (SELECT 1 FROM lessons l JOIN users u ON u.institution_id = l.institution_id
+                WHERE l.id = lesson_versions.lesson_id
+                  AND u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'institution_admin'
+                  AND lesson_versions.requested_publication_scope = 'institution')
+        );
 
         CREATE POLICY sage_lesson_review_events_select ON lesson_review_events FOR SELECT TO sage_app
-        USING (reviewer_user_id IN (SELECT id FROM users WHERE auth_user_id::text = current_setting('sage.auth_user_id', true))
-            OR EXISTS (SELECT 1 FROM users u WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND (u.role = 'sage_superadmin' OR (
-                u.role = 'institution_admin' AND EXISTS (
-                    SELECT 1 FROM lessons l WHERE l.id = lesson_access_grants.lesson_id
-                    AND l.institution_id = u.institution_id
-                )
-            ))));
+        USING (
+            reviewer_user_id IN (SELECT id FROM users
+                WHERE auth_user_id::text = current_setting('sage.auth_user_id', true))
+            OR EXISTS (SELECT 1 FROM users u
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'sage_superadmin')
+            OR EXISTS (SELECT 1 FROM lesson_versions lv JOIN lessons l ON l.id = lv.lesson_id
+                JOIN users u ON u.institution_id = l.institution_id
+                WHERE lv.id = lesson_review_events.lesson_version_id
+                  AND u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'institution_admin')
+        );
         CREATE POLICY sage_lesson_review_events_insert ON lesson_review_events FOR INSERT TO sage_app
-        WITH CHECK (reviewer_user_id IN (SELECT id FROM users u WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-            AND u.is_active = true AND u.role IN ('institution_admin', 'sage_superadmin')));
+        WITH CHECK (
+            reviewer_user_id IN (SELECT id FROM users u
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND (
+                    u.role = 'sage_superadmin'
+                    OR (u.role = 'institution_admin' AND EXISTS (
+                        SELECT 1 FROM lesson_versions lv JOIN lessons l ON l.id = lv.lesson_id
+                        WHERE lv.id = lesson_review_events.lesson_version_id
+                          AND lv.requested_publication_scope = 'institution'
+                          AND l.institution_id = u.institution_id
+                    ))
+                  ))
+        );
 
         CREATE POLICY sage_lesson_progress_select ON lesson_progress FOR SELECT TO sage_app
         USING (student_id IN (SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
             WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true) AND u.is_active = true));
         CREATE POLICY sage_lesson_progress_insert ON lesson_progress FOR INSERT TO sage_app
-        WITH CHECK (student_id IN (SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
-            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true) AND u.is_active = true AND u.role = 'student')
-            AND EXISTS (SELECT 1 FROM lesson_versions lv JOIN lessons l ON l.id = lv.lesson_id
-                JOIN users viewer ON viewer.auth_user_id::text = current_setting('sage.auth_user_id', true)
+        WITH CHECK (
+            student_id IN (SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'student')
+            AND EXISTS (SELECT 1 FROM lesson_versions lv
                 WHERE lv.id = lesson_progress.lesson_version_id AND lv.status = 'published'
-                AND (l.access_type = 'free'
-                  OR (l.access_type = 'institution' AND viewer.institution_id = l.institution_id)
-                  OR (l.access_type = 'subscription' AND EXISTS (
-                    SELECT 1 FROM lesson_access_grants g WHERE g.lesson_id = l.id AND g.user_id = viewer.id
-                    AND g.valid_from <= now() AND (g.valid_until IS NULL OR g.valid_until > now())
-                  )))));
+                  AND sage_can_access_lesson(lv.lesson_id))
+        );
         CREATE POLICY sage_lesson_progress_update ON lesson_progress FOR UPDATE TO sage_app
         USING (student_id IN (SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
-            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true) AND u.is_active = true AND u.role = 'student'))
+            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+              AND u.is_active = true AND u.role = 'student'))
         WITH CHECK (student_id IN (SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
-            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true) AND u.is_active = true AND u.role = 'student'));
+            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+              AND u.is_active = true AND u.role = 'student'));
 
         CREATE POLICY sage_lesson_access_grants_select ON lesson_access_grants FOR SELECT TO sage_app
-        USING (user_id IN (SELECT id FROM users WHERE auth_user_id::text = current_setting('sage.auth_user_id', true))
-            OR EXISTS (SELECT 1 FROM users u WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-                AND u.is_active = true AND u.role = 'sage_superadmin'));
+        USING (user_id IN (SELECT id FROM users
+                WHERE auth_user_id::text = current_setting('sage.auth_user_id', true))
+            OR EXISTS (SELECT 1 FROM users u
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'sage_superadmin'));
         CREATE POLICY sage_lesson_access_grants_insert ON lesson_access_grants FOR INSERT TO sage_app
-        WITH CHECK (EXISTS (SELECT 1 FROM users u WHERE u.id = granted_by_user_id
-            AND u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-            AND u.is_active = true AND u.role IN ('institution_admin', 'sage_superadmin')));
+        WITH CHECK (
+            EXISTS (SELECT 1 FROM users actor
+                WHERE actor.id = lesson_access_grants.granted_by_user_id
+                  AND actor.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND actor.is_active = true
+                  AND (actor.role = 'sage_superadmin'
+                    OR (actor.role = 'institution_admin' AND EXISTS (
+                        SELECT 1 FROM lessons l WHERE l.id = lesson_access_grants.lesson_id
+                          AND l.institution_id = actor.institution_id
+                    ))))
+        );
         CREATE POLICY sage_lesson_access_grants_update ON lesson_access_grants FOR UPDATE TO sage_app
-        USING (EXISTS (SELECT 1 FROM users u WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-            AND u.is_active = true AND u.role = 'sage_superadmin'));
+        USING (EXISTS (SELECT 1 FROM users u
+            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+              AND u.is_active = true AND u.role = 'sage_superadmin'));
         CREATE POLICY sage_lesson_access_grants_delete ON lesson_access_grants FOR DELETE TO sage_app
-        USING (EXISTS (SELECT 1 FROM users u WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-            AND u.is_active = true AND u.role = 'sage_superadmin'));
+        USING (EXISTS (SELECT 1 FROM users u
+            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+              AND u.is_active = true AND u.role = 'sage_superadmin'));
     """)
 
 
