@@ -8,7 +8,7 @@ import { getPublishedSageLesson, getMySageLessonProgress, saveSageLessonProgress
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Circle, Clock3, Sparkles } from "lucide-react";
 
 export default function LessonReaderPage() {
-  return <Suspense fallback={<AppShell title="Lesson"><main style={shell}>Loading lesson…</main></AppShell>}><LessonReaderContent /></Suspense>;
+  return <Suspense fallback={<main style={shell}>Loading lesson…</main>}><LessonReaderContent /></Suspense>;
 }
 
 function LessonReaderContent() {
