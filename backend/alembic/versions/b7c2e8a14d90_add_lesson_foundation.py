@@ -260,6 +260,21 @@ def upgrade() -> None:
                     OR (actor.id = l.owner_user_id AND actor.institution_id IS NOT DISTINCT FROM l.institution_id)
                     OR (actor.role = 'institution_admin' AND actor.institution_id = l.institution_id)))
         );
+        CREATE FUNCTION sage_prevent_published_lesson_version_edit()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $
+        BEGIN
+            IF OLD.status = 'published' THEN
+                RAISE EXCEPTION 'Published lesson versions are immutable; create a new version.';
+            END IF;
+            RETURN NEW;
+        END;
+        $;
+        CREATE TRIGGER trg_sage_immutable_published_lesson_version
+        BEFORE UPDATE ON lesson_versions
+        FOR EACH ROW EXECUTE FUNCTION sage_prevent_published_lesson_version_edit();
+
         CREATE POLICY sage_lesson_versions_update ON lesson_versions FOR UPDATE TO sage_app
         USING (
             (status IN ('draft', 'changes_requested') AND EXISTS (
@@ -339,9 +354,14 @@ def upgrade() -> None:
         USING (student_id IN (SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
             WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
               AND u.is_active = true AND u.role = 'student'))
-        WITH CHECK (student_id IN (SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
-            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
-              AND u.is_active = true AND u.role = 'student'));
+        WITH CHECK (
+            student_id IN (SELECT sp.id FROM student_profiles sp JOIN users u ON u.id = sp.user_id
+                WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND u.is_active = true AND u.role = 'student')
+            AND EXISTS (SELECT 1 FROM lesson_versions lv
+                WHERE lv.id = lesson_progress.lesson_version_id AND lv.status = 'published'
+                  AND sage_can_access_lesson(lv.lesson_id))
+        );
 
         CREATE POLICY sage_lesson_access_grants_select ON lesson_access_grants FOR SELECT TO sage_app
         USING (user_id IN (SELECT id FROM users
@@ -357,8 +377,10 @@ def upgrade() -> None:
                   AND actor.is_active = true
                   AND (actor.role = 'sage_superadmin'
                     OR (actor.role = 'institution_admin' AND EXISTS (
-                        SELECT 1 FROM lessons l WHERE l.id = lesson_access_grants.lesson_id
+                        SELECT 1 FROM lessons l JOIN users target ON target.id = lesson_access_grants.user_id
+                        WHERE l.id = lesson_access_grants.lesson_id
                           AND l.institution_id = actor.institution_id
+                          AND target.institution_id = actor.institution_id
                     ))))
         );
         CREATE POLICY sage_lesson_access_grants_update ON lesson_access_grants FOR UPDATE TO sage_app
