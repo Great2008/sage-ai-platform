@@ -13,6 +13,7 @@ from app.core.database import Base
 class Lesson(Base):
     __tablename__ = "lessons"
     __table_args__ = (
+        CheckConstraint("content_source IN ('teacher', 'ai')", name="ck_lessons_content_source"),
         CheckConstraint(
             "access_type IN ('free', 'subscription', 'institution')",
             name="ck_lessons_access_type",
