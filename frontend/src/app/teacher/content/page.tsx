@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import {
   createSageLesson, generateSageLessonDraft, getManagedSageLessons,
@@ -39,7 +39,7 @@ export default function TeacherContentPage() {
   const [access, setAccess] = useState<"free" | "subscription" | "institution">("free");
   const [sections, setSections] = useState(initialSections);
 
-  async function loadLessons() {
+  const loadLessons = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -51,9 +51,9 @@ export default function TeacherContentPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  useEffect(() => { void loadLessons(); }, []);
+  useEffect(() => { void loadLessons(); }, [loadLessons]);
 
   function baseInput() {
     return {
