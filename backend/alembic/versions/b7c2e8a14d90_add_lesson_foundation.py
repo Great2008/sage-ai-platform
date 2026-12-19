@@ -41,6 +41,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["owner_user_id"], ["users.id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["institution_id"], ["institutions.id"], ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("id"),
+        sa.CheckConstraint("content_source IN ('teacher', 'ai')", name="ck_lessons_content_source"),
         sa.CheckConstraint("access_type IN ('free', 'subscription', 'institution')", name="ck_lessons_access_type"),
         sa.CheckConstraint("publication_scope IN ('institution', 'platform')", name="ck_lessons_publication_scope"),
         sa.CheckConstraint("estimated_minutes BETWEEN 1 AND 600", name="ck_lessons_estimated_minutes"),
