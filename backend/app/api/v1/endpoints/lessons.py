@@ -165,20 +165,21 @@ def _slug(value: str) -> str:
 
 
 def _serialize_lesson(lesson: Lesson, version: LessonVersion | None = None):
+    metadata = version.content.get("metadata", {}) if version is not None and isinstance(version.content, dict) else {}
     return {
         "id": str(lesson.id),
-        "title": lesson.title,
+        "title": metadata.get("title", lesson.title),
         "slug": lesson.slug,
-        "summary": lesson.summary,
-        "curriculum": lesson.curriculum,
-        "education_level": lesson.education_level,
-        "subject": lesson.subject,
-        "topic": lesson.topic,
-        "subtopic": lesson.subtopic,
-        "learning_objectives": lesson.learning_objectives,
-        "estimated_minutes": lesson.estimated_minutes,
+        "summary": metadata.get("summary", lesson.summary),
+        "curriculum": metadata.get("curriculum", lesson.curriculum),
+        "education_level": metadata.get("education_level", lesson.education_level),
+        "subject": metadata.get("subject", lesson.subject),
+        "topic": metadata.get("topic", lesson.topic),
+        "subtopic": metadata.get("subtopic", lesson.subtopic),
+        "learning_objectives": metadata.get("learning_objectives", lesson.learning_objectives),
+        "estimated_minutes": metadata.get("estimated_minutes", lesson.estimated_minutes),
         "content_source": lesson.content_source,
-        "access_type": lesson.access_type,
+        "access_type": metadata.get("access_type", lesson.access_type),
         "publication_scope": lesson.publication_scope,
         "institution_id": str(lesson.institution_id) if lesson.institution_id else None,
         "version": None if version is None else {
@@ -422,21 +423,6 @@ def create_lesson_version(lesson_id: UUID, request: LessonContentRequest, db: Se
     latest = db.query(LessonVersion).filter(
         LessonVersion.lesson_id == lesson.id
     ).order_by(desc(LessonVersion.version_number)).first()
-    # Keep the lesson's searchable/library metadata in sync with the new
-    # draft version. Published content remains immutable in lesson_versions.
-    lesson.curriculum = request.curriculum
-    lesson.education_level = request.education_level
-    lesson.subject = request.subject
-    lesson.topic = request.topic
-    lesson.subtopic = request.subtopic
-    lesson.title = request.title
-    lesson.slug = _slug(request.title)
-    lesson.summary = request.summary
-    lesson.learning_objectives = request.learning_objectives
-    lesson.estimated_minutes = request.estimated_minutes
-    lesson.access_type = request.access_type
-    lesson.updated_at = datetime.now(timezone.utc)
-
     version = LessonVersion(
         lesson_id=lesson.id,
         version_number=(latest.version_number + 1) if latest else 1,
