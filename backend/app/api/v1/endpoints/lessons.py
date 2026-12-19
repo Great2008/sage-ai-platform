@@ -144,6 +144,7 @@ def _serialize_lesson(lesson: Lesson, version: LessonVersion | None = None):
         "estimated_minutes": lesson.estimated_minutes,
         "content_source": lesson.content_source,
         "access_type": lesson.access_type,
+        "publication_scope": lesson.publication_scope,
         "institution_id": str(lesson.institution_id) if lesson.institution_id else None,
         "version": None if version is None else {
             "id": str(version.id),
@@ -396,7 +397,7 @@ def create_lesson_version(lesson_id: UUID, request: LessonContentRequest, db: Se
             "access_type": request.access_type,
         }},
         status="draft",
-        requested_publication_scope="institution" if lesson.institution_id else "platform",
+        requested_publication_scope=lesson.publication_scope,
         created_by_user_id=actor.id,
     )
     db.add(version)
