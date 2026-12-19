@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import { getSageLessonReviewQueue, reviewSageLesson, type SageLesson } from "@/lib/api";
 import { BookOpen, CheckCircle2, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
@@ -13,7 +13,7 @@ export default function LessonReviewPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
       const result = await getSageLessonReviewQueue();
@@ -21,9 +21,9 @@ export default function LessonReviewPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the lesson review queue.");
     } finally { setLoading(false); }
-  }
+  }, []);
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [load]);
 
   async function decide(lesson: SageLesson, decision: "approved" | "rejected" | "changes_requested") {
     if (!lesson.version) return;
