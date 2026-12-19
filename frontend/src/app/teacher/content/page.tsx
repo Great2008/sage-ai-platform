@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import {
   createSageLesson, generateSageLessonDraft, getManagedSageLessons,
-  submitSageLesson, type SageLesson, type SageLessonInput,
+  submitSageLesson, getAuthenticatedProfile, type SageLesson, type SageLessonInput,
 } from "@/lib/api";
 import { BookOpen, Sparkles, Plus, Send, RefreshCw } from "lucide-react";
 
@@ -21,6 +21,8 @@ const initialSections = JSON.stringify({
 
 export default function TeacherContentPage() {
   const [lessons, setLessons] = useState<SageLesson[]>([]);
+  const [role, setRole] = useState<string | null>(null);
+  const [scopeByLesson, setScopeByLesson] = useState<Record<string, "institution" | "platform">>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -41,8 +43,9 @@ export default function TeacherContentPage() {
     setLoading(true);
     setError("");
     try {
-      const result = await getManagedSageLessons();
+      const [result, profile] = await Promise.all([getManagedSageLessons(), getAuthenticatedProfile()]);
       setLessons(result.lessons);
+      setRole(profile.role);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load your lesson drafts.");
     } finally {
@@ -104,7 +107,7 @@ export default function TeacherContentPage() {
     if (!lesson.version || !["draft", "changes_requested"].includes(lesson.version.status)) return;
     setSaving(true); setError(""); setNotice("");
     try {
-      const scope = lesson.institution_id ? "institution" : "platform";
+      const scope = scopeByLesson[lesson.id] ?? lesson.publication_scope;
       await submitSageLesson(lesson.id, scope);
       setNotice("Lesson submitted for academic approval.");
       await loadLessons();
@@ -165,7 +168,15 @@ export default function TeacherContentPage() {
                   <small style={{ color: "#776c82" }}>{lesson.content_source === "ai" ? "AI-generated draft" : "Teacher-created"} · {lesson.version?.status ?? "No version"} · {lesson.access_type}</small>
                 </div>
                 {lesson.version && ["draft", "changes_requested"].includes(lesson.version.status) && (
-                  <button type="button" disabled={saving} onClick={() => void submit(lesson)} style={primary}><Send size={15} /> Submit for approval</button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    {lesson.institution_id && role !== "institution_admin" ? (
+                      <select aria-label="Publication scope" value={scopeByLesson[lesson.id] ?? lesson.publication_scope} onChange={(event) => setScopeByLesson((current) => ({ ...current, [lesson.id]: event.target.value as "institution" | "platform" }))} style={{ ...input, width: "auto" }}>
+                        <option value="institution">Institution only</option>
+                        <option value="platform">Request platform-wide publication</option>
+                      </select>
+                    ) : <small style={{ color: "#766b80" }}>{lesson.institution_id ? "Institution-only review" : "Platform-wide review"}</small>}
+                    <button type="button" disabled={saving} onClick={() => void submit(lesson)} style={primary}><Send size={15} /> Submit for approval</button>
+                  </div>
                 )}
               </div>
             </article>
