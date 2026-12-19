@@ -67,22 +67,15 @@ def initialize_database():
         return engine
 
     # Supabase transaction poolers can route successive transactions to
-    # different PostgreSQL connections. Psycopg's automatic prepared
-    # statements are connection-local, so reusing their names through a
-    # transaction pooler can produce DuplicatePreparedStatement and
-    # InvalidSqlStatementName errors. Disable automatic preparation by
-    # default; an explicit URL query parameter can opt back in when using a
-    # session/direct connection.
+    # different PostgreSQL connections. Psycopg automatic prepared statements
+    # are connection-local and unsafe with transaction pooling. Ignore any
+    # prepare_threshold query parameter in the configured URL and disable
+    # automatic preparation unconditionally for this application pool.
     database_url = make_url(_application_database_url())
     query = dict(database_url.query)
+    query.pop("prepare_threshold", None)
+    database_url = database_url.set(query=query)
     connect_args = {"prepare_threshold": None}
-    prepare_threshold = query.pop("prepare_threshold", None)
-    if prepare_threshold is not None:
-        try:
-            connect_args["prepare_threshold"] = int(prepare_threshold)
-        except (TypeError, ValueError) as exc:
-            raise ValueError("prepare_threshold must be an integer.") from exc
-        database_url = database_url.set(query=query)
 
     engine = create_engine(
         database_url,
