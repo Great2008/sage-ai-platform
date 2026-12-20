@@ -34,6 +34,7 @@ def upgrade() -> None:
         sa.CheckConstraint("ends_on > starts_on", name="ck_academic_sessions_date_order"),
     )
     op.create_index("ix_academic_sessions_institution_dates", "academic_sessions", ["institution_id", "starts_on", "ends_on"])
+    op.execute("CREATE UNIQUE INDEX uq_academic_sessions_one_current ON academic_sessions (institution_id) WHERE is_current = true AND is_active = true")
 
     op.create_table(
         "institution_classes",
@@ -250,6 +251,10 @@ def upgrade() -> None:
                 WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
                   AND u.is_active = true AND u.role = 'institution_admin'
                   AND u.institution_id = student_enrolments.institution_id)
+            AND EXISTS (SELECT 1 FROM users student
+                WHERE student.id = student_enrolments.student_user_id
+                  AND student.role = 'student' AND student.is_active = true
+                  AND student.institution_id = student_enrolments.institution_id)
         );
 
         CREATE POLICY sage_teaching_assignments_select ON teaching_assignments
@@ -272,6 +277,10 @@ def upgrade() -> None:
                 WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
                   AND u.is_active = true AND u.role = 'institution_admin'
                   AND u.institution_id = teaching_assignments.institution_id)
+            AND EXISTS (SELECT 1 FROM users teacher
+                WHERE teacher.id = teaching_assignments.teacher_user_id
+                  AND teacher.role = 'teacher' AND teacher.is_active = true
+                  AND teacher.institution_id = teaching_assignments.institution_id)
         );
 
         CREATE POLICY sage_student_enrolment_events_select ON student_enrolment_events
