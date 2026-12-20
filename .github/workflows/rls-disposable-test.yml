@@ -85,7 +85,7 @@ jobs:
             FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS roles(role_name)
             CROSS JOIN unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'alembic_version'
+              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'alembic_version'
             ]) AS tables(table_name)
             WHERE has_table_privilege(role_name, format('public.%I', table_name), 'SELECT')
                OR has_table_privilege(role_name, format('public.%I', table_name), 'INSERT')
@@ -110,7 +110,7 @@ jobs:
             WHERE columns.table_schema = 'public'
               AND columns.table_name IN (
                 'institutions', 'users', 'student_profiles',
-                'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'alembic_version'
+                'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'alembic_version'
               )
               AND has_column_privilege(
                 roles.role_name,
@@ -128,7 +128,7 @@ jobs:
             SELECT table_name
             FROM unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants',
+              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events',
               'alembic_version'
             ]) AS tables(table_name)
             WHERE NOT (
@@ -170,7 +170,7 @@ jobs:
               FROM pg_class c
               JOIN pg_roles r ON r.oid = c.relowner
               WHERE c.relnamespace = 'public'::regnamespace
-                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants')
+                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events')
                 AND r.rolname IN ('sage_app', 'sage_app_login')
             ) THEN
               RAISE EXCEPTION 'application roles must not own protected tables';
