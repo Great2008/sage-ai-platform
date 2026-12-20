@@ -16,6 +16,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # The disposable RLS suite exercises institution, roster and enrolment isolation.
     op.create_table(
         "institution_admin_provisioning_events",
         sa.Column("id", sa.Uuid(), nullable=False),
