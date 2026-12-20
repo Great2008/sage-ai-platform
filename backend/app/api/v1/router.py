@@ -6,6 +6,8 @@ from app.api.v1.endpoints.assessments import router as assessments_router
 from app.api.v1.endpoints.learner_summary import router as learner_summary_router
 from app.api.v1.endpoints.planner import router as planner_router
 from app.api.v1.endpoints.lessons import router as lessons_router
+from app.api.v1.endpoints.institutions import router as institutions_router
+from app.api.v1.endpoints.institution_academics import router as institution_academics_router
 
 api_router = APIRouter()
 api_router.include_router(auth_router, prefix="/auth", tags=["authentication"])
@@ -15,3 +17,5 @@ api_router.include_router(assessments_router, prefix="/assessments", tags=["asse
 api_router.include_router(learner_summary_router, prefix="/learner", tags=["learner dashboard"])
 api_router.include_router(planner_router, prefix="/planner", tags=["study planner"])
 api_router.include_router(lessons_router, prefix="/lessons", tags=["structured lessons"])
+api_router.include_router(institutions_router, prefix="/institutions", tags=["institution administration"])
+api_router.include_router(institution_academics_router, prefix="/institutions/academic", tags=["institution academic organisation"])
