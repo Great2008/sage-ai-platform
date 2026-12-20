@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from datetime import datetime, timezone
 from uuid import UUID
@@ -16,6 +17,7 @@ from app.models.lesson import Lesson, LessonVersion, LessonProgress
 from app.models.student import StudentProfile
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class LessonContentRequest(BaseModel):
@@ -270,6 +272,10 @@ def generate_lesson_draft(request: GenerateLessonDraftRequest, db: Session = Dep
         sections = validated.content["sections"]
         generated_objectives = validated.learning_objectives
     except Exception as exc:
+        logger.exception(
+            "AI lesson generation or content validation failed for teacher_user_id=%s",
+            actor.id,
+        )
         raise HTTPException(
             status_code=502,
             detail="SAGE could not generate a valid lesson draft. Please try again.",
@@ -294,9 +300,10 @@ def generate_lesson_draft(request: GenerateLessonDraftRequest, db: Session = Dep
     )
     if not lesson.learning_objectives:
         raise HTTPException(status_code=502, detail="SAGE generated a lesson without usable learning objectives.")
-    db.add(lesson)
-    db.flush()
-    version = LessonVersion(
+    try:
+        db.add(lesson)
+        db.flush()
+        version = LessonVersion(
         lesson_id=lesson.id,
         version_number=1,
         content={"sections": sections, "metadata": {
@@ -315,10 +322,20 @@ def generate_lesson_draft(request: GenerateLessonDraftRequest, db: Session = Dep
         requested_publication_scope="institution" if institution_id else "platform",
         created_by_user_id=actor.id,
     )
-    db.add(version)
-    db.commit()
-    db.refresh(lesson)
-    db.refresh(version)
+        db.add(version)
+        db.commit()
+        db.refresh(lesson)
+        db.refresh(version)
+    except Exception as exc:
+        db.rollback()
+        logger.exception(
+            "AI lesson draft persistence failed for teacher_user_id=%s",
+            actor.id,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="SAGE generated the lesson but could not save it. Please try again.",
+        ) from exc
     return {"lesson": _serialize_lesson(lesson, version)}
 
 
