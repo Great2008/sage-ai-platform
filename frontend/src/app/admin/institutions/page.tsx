@@ -84,6 +84,28 @@ export default function InstitutionsPage() {
     }
   }
 
+  async function provision(institution: SageInstitution) {
+    const email = (adminEmails[institution.id] ?? "").trim();
+    if (!email) {
+      setError("Enter the email address of an existing SAGE account.");
+      return;
+    }
+    setProvisioningFor(institution.id); setError(""); setNotice("");
+    try {
+      const result = await provisionInstitutionAdmin(institution.id, email);
+      setAdminsByInstitution((current) => ({
+        ...current,
+        [institution.id]: [...(current[institution.id] ?? []), result.admin],
+      }));
+      setAdminEmails((current) => ({ ...current, [institution.id]: "" }));
+      setNotice(`${result.admin.full_name} has been assigned as Institution Admin for ${institution.name}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not provision the Institution Admin.");
+    } finally {
+      setProvisioningFor(null);
+    }
+  }
+
   return (
     <AppShell title="Institution Management">
       <main style={{ maxWidth: 1050, margin: "0 auto", padding: "12px 0 44px" }}>
