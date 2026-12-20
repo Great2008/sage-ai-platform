@@ -10,6 +10,14 @@ import {
   createInstitutionClass,
   getAcademicSessions,
   getInstitutionClasses,
+  getInstitutionMembers,
+  enrolStudent,
+  getClassEnrolments,
+  assignTeacher,
+  getClassAssignments,
+  type InstitutionMember,
+  type ClassEnrolment,
+  type TeachingAssignment,
 } from "@/lib/institution-academics";
 import { CalendarDays, School, Plus, RefreshCw } from "lucide-react";
 
@@ -26,6 +34,14 @@ export default function AcademicOrganisationPage() {
   const [gradeLevel, setGradeLevel] = useState("");
   const [section, setSection] = useState("");
   const [capacity, setCapacity] = useState("");
+  const [students, setStudents] = useState<InstitutionMember[]>([]);
+  const [teachers, setTeachers] = useState<InstitutionMember[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState("");
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [selectedTeacherId, setSelectedTeacherId] = useState("");
+  const [assignmentSubject, setAssignmentSubject] = useState("");
+  const [roster, setRoster] = useState<ClassEnrolment[]>([]);
+  const [assignments, setAssignments] = useState<TeachingAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -48,6 +64,15 @@ export default function AcademicOrganisationPage() {
       setSessions(sessionResult.sessions);
       setClasses(classResult.classes);
       setSessionId((current) => current || sessionResult.sessions.find((item) => item.is_current)?.id || sessionResult.sessions[0]?.id || "");
+      setSelectedClassId((current) => current || classResult.classes[0]?.id || "");
+      if (profile.role === "institution_admin") {
+        const [studentResult, teacherResult] = await Promise.all([
+          getInstitutionMembers("student"),
+          getInstitutionMembers("teacher"),
+        ]);
+        setStudents(studentResult.members);
+        setTeachers(teacherResult.members);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load academic organisation.");
     } finally {
@@ -56,6 +81,22 @@ export default function AcademicOrganisationPage() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!selectedClassId || (role !== "institution_admin" && role !== "teacher")) return;
+    let cancelled = false;
+    Promise.all([getClassEnrolments(selectedClassId), getClassAssignments(selectedClassId)])
+      .then(([rosterResult, assignmentResult]) => {
+        if (!cancelled) {
+          setRoster(rosterResult.students);
+          setAssignments(assignmentResult.assignments);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load class records.");
+      });
+    return () => { cancelled = true; };
+  }, [selectedClassId, role]);
 
   async function addSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -87,6 +128,36 @@ export default function AcademicOrganisationPage() {
       setNotice("Class created.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create class.");
+    } finally { setSaving(false); }
+  }
+
+  async function addStudentToClass(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedClassId || !selectedStudentId) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await enrolStudent(selectedClassId, selectedStudentId);
+      const result = await getClassEnrolments(selectedClassId);
+      setRoster(result.students);
+      setSelectedStudentId("");
+      setNotice("Student enrolled in the selected class.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not enrol student.");
+    } finally { setSaving(false); }
+  }
+
+  async function addTeacherToClass(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedClassId || !selectedTeacherId || !assignmentSubject.trim()) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await assignTeacher(selectedClassId, selectedTeacherId, assignmentSubject);
+      const result = await getClassAssignments(selectedClassId);
+      setAssignments(result.assignments);
+      setSelectedTeacherId(""); setAssignmentSubject("");
+      setNotice("Teacher assigned to the selected class and subject.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not assign teacher.");
     } finally { setSaving(false); }
   }
 
@@ -138,10 +209,52 @@ export default function AcademicOrganisationPage() {
           {loading ? <p style={{ color: "#6b6472" }}>Loading classes…</p> : classes.length === 0 ? <p style={{ color: "#6b6472" }}>No classes have been created for your institution yet.</p> : classes.map((item) => (
             <article key={item.id} style={classRow}>
               <div><strong style={{ color: "#30243b" }}>{item.name}</strong><p style={{ color: "#6b6472", margin: "4px 0", fontSize: 13 }}>{item.grade_level}{item.section ? " · " + item.section : ""}</p></div>
-              <span style={{ color: "#6b6472", fontSize: 12 }}>{sessions.find((session) => session.id === item.academic_session_id)?.name ?? "Academic session"}</span>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ color: "#6b6472", fontSize: 12 }}>{sessions.find((session) => session.id === item.academic_session_id)?.name ?? "Academic session"}</span>
+                {(role === "institution_admin" || role === "teacher") && <button type="button" onClick={() => setSelectedClassId(item.id)} style={selectedClassId === item.id ? primary : secondary}>{selectedClassId === item.id ? "Selected" : "Manage"}</button>}
+              </div>
             </article>
           ))}
         </section>
+
+        {(role === "institution_admin" || role === "teacher") && selectedClassId && (
+          <section style={{ ...panel, marginTop: 16 }}>
+            <h2 style={heading}>Class roster and teaching assignments</h2>
+            {role === "institution_admin" && (
+              <>
+                <form onSubmit={addStudentToClass} style={{ ...fields, alignItems: "end" }}>
+                  <label style={field}>Enrol an existing student
+                    <select required value={selectedStudentId} onChange={(event) => setSelectedStudentId(event.target.value)} style={input}>
+                      <option value="">Select student</option>
+                      {students.map((student) => <option key={student.id} value={student.id}>{student.full_name} · {student.email}</option>)}
+                    </select>
+                  </label>
+                  <button type="submit" disabled={saving || !selectedStudentId} style={primary}>Enrol student</button>
+                </form>
+                <form onSubmit={addTeacherToClass} style={{ ...fields, alignItems: "end" }}>
+                  <label style={field}>Assign teacher
+                    <select required value={selectedTeacherId} onChange={(event) => setSelectedTeacherId(event.target.value)} style={input}>
+                      <option value="">Select teacher</option>
+                      {teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.full_name} · {teacher.email}</option>)}
+                    </select>
+                  </label>
+                  <label style={field}>Subject
+                    <input required value={assignmentSubject} onChange={(event) => setAssignmentSubject(event.target.value)} placeholder="Mathematics" style={input} />
+                  </label>
+                  <button type="submit" disabled={saving || !selectedTeacherId || !assignmentSubject.trim()} style={primary}>Assign teacher</button>
+                </form>
+              </>
+            )}
+            <h3 style={{ color: "#30243b", fontSize: 15 }}>Enrolled students ({roster.length})</h3>
+            {roster.length === 0 ? <p style={{ color: "#6b6472", fontSize: 13 }}>No active student enrolments.</p> : roster.map((student) => (
+              <p key={student.enrolment_id} style={{ borderTop: "1px solid #eee9f2", padding: "9px 0", margin: 0, color: "#4c4058", fontSize: 13 }}>{student.full_name} · {student.email}</p>
+            ))}
+            <h3 style={{ color: "#30243b", fontSize: 15, marginTop: 18 }}>Assigned teachers</h3>
+            {assignments.length === 0 ? <p style={{ color: "#6b6472", fontSize: 13 }}>No active teaching assignments.</p> : assignments.map((assignment) => (
+              <p key={assignment.id} style={{ borderTop: "1px solid #eee9f2", padding: "9px 0", margin: 0, color: "#4c4058", fontSize: 13 }}>{assignment.teacher_name} · {assignment.subject}</p>
+            ))}
+          </section>
+        )}
       </main>
     </AppShell>
   );
