@@ -22,7 +22,7 @@ def upgrade() -> None:
         RETURNS boolean
         LANGUAGE sql
         STABLE
-        SECURITY INVOKER
+        SECURITY DEFINER
         SET search_path = public, pg_temp
         AS $$
             SELECT EXISTS (
@@ -38,6 +38,16 @@ def upgrade() -> None:
 
     op.execute("""
         GRANT SELECT, INSERT, UPDATE ON public.institutions TO sage_app;
+        GRANT SELECT ON public.users TO sage_app;
+        GRANT UPDATE (role, institution_id, updated_at) ON public.users TO sage_app;
+
+        CREATE POLICY sage_users_select_superadmin
+            ON public.users FOR SELECT TO sage_app
+            USING (public.sage_is_superadmin());
+        CREATE POLICY sage_users_update_superadmin
+            ON public.users FOR UPDATE TO sage_app
+            USING (public.sage_is_superadmin())
+            WITH CHECK (public.sage_is_superadmin());
         CREATE POLICY sage_institutions_select_superadmin
             ON public.institutions FOR SELECT TO sage_app
             USING (public.sage_is_superadmin());
