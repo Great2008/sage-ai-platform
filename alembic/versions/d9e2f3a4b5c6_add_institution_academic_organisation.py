@@ -17,6 +17,35 @@ depends_on = None
 
 def upgrade() -> None:
     op.create_table(
+        "institution_admin_provisioning_events",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("institution_id", sa.Uuid(), nullable=False),
+        sa.Column("target_user_id", sa.Uuid(), nullable=False),
+        sa.Column("actor_user_id", sa.Uuid(), nullable=False),
+        sa.Column("action", sa.String(30), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["institution_id"], ["institutions.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["target_user_id"], ["users.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["actor_user_id"], ["users.id"], ondelete="RESTRICT"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.CheckConstraint("action IN ('provisioned', 'revoked')", name="ck_institution_admin_events_action"),
+    )
+    op.create_index(
+        "ix_institution_admin_events_institution_date",
+        "institution_admin_provisioning_events",
+        ["institution_id", "created_at"],
+    )
+    op.execute("REVOKE ALL PRIVILEGES ON TABLE institution_admin_provisioning_events FROM PUBLIC, anon, authenticated, service_role")
+    op.execute("GRANT SELECT, INSERT ON TABLE institution_admin_provisioning_events TO sage_app")
+    op.execute("ALTER TABLE institution_admin_provisioning_events ENABLE ROW LEVEL SECURITY")
+    op.execute("""
+        CREATE POLICY sage_institution_admin_events_superadmin
+        ON institution_admin_provisioning_events FOR ALL TO sage_app
+        USING (public.sage_is_superadmin())
+        WITH CHECK (public.sage_is_superadmin());
+    """)
+
+    op.create_table(
         "academic_sessions",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("institution_id", sa.Uuid(), nullable=False),
