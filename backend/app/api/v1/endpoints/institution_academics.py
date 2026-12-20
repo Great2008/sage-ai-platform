@@ -192,6 +192,22 @@ def create_class(request: ClassCreate, db: Session = Depends(get_authenticated_d
     return {"class": _class_json(item, 0)}
 
 
+@router.get("/members")
+def list_institution_members(role: str = "student", db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("institution_admin",))
+    if role not in ("student", "teacher"):
+        raise HTTPException(status_code=422, detail="Role must be student or teacher.")
+    members = db.query(User).filter(
+        User.institution_id == actor.institution_id,
+        User.role == role,
+        User.is_active.is_(True),
+    ).order_by(User.full_name).all()
+    return {"members": [
+        {"id": str(member.id), "full_name": member.full_name, "email": member.email, "role": member.role}
+        for member in members
+    ]}
+
+
 @router.get("/classes/{class_id}/enrolments")
 def list_enrolments(class_id: UUID, db: Session = Depends(get_authenticated_db)):
     actor = _actor(db, ("institution_admin", "teacher"))
