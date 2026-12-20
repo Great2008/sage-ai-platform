@@ -30,6 +30,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["institution_id"], ["institutions.id"], ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("institution_id", "name", name="uq_academic_sessions_institution_name"),
+        sa.UniqueConstraint("id", "institution_id", name="uq_academic_sessions_id_institution"),
         sa.CheckConstraint("ends_on > starts_on", name="ck_academic_sessions_date_order"),
     )
     op.create_index("ix_academic_sessions_institution_dates", "academic_sessions", ["institution_id", "starts_on", "ends_on"])
@@ -47,12 +48,15 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["institution_id"], ["institutions.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["academic_session_id"], ["academic_sessions.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["academic_session_id", "institution_id"], ["academic_sessions.id", "academic_sessions.institution_id"], ondelete="RESTRICT"),
+        sa.UniqueConstraint("id", "institution_id", name="uq_institution_classes_id_institution"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("academic_session_id", "name", name="uq_institution_classes_session_name"),
         sa.CheckConstraint("capacity IS NULL OR capacity > 0", name="ck_institution_classes_capacity"),
     )
     op.create_index("ix_institution_classes_institution_session", "institution_classes", ["institution_id", "academic_session_id"])
+
+    op.create_unique_constraint("uq_users_id_institution", "users", ["id", "institution_id"])
 
     op.create_table(
         "student_enrolments",
@@ -66,8 +70,8 @@ def upgrade() -> None:
         sa.Column("end_reason", sa.String(500), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["institution_id"], ["institutions.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["class_id"], ["institution_classes.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["student_user_id"], ["users.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["class_id", "institution_id"], ["institution_classes.id", "institution_classes.institution_id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["student_user_id", "institution_id"], ["users.id", "users.institution_id"], ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("id"),
         sa.CheckConstraint("status IN ('active', 'transferred', 'withdrawn', 'completed')", name="ck_student_enrolments_status"),
         sa.CheckConstraint("(status = 'active' AND ended_at IS NULL) OR (status <> 'active' AND ended_at IS NOT NULL)", name="ck_student_enrolments_end_state"),
@@ -91,8 +95,8 @@ def upgrade() -> None:
         sa.Column("assigned_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["institution_id"], ["institutions.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["class_id"], ["institution_classes.id"], ondelete="RESTRICT"),
-        sa.ForeignKeyConstraint(["teacher_user_id"], ["users.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["class_id", "institution_id"], ["institution_classes.id", "institution_classes.institution_id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(["teacher_user_id", "institution_id"], ["users.id", "users.institution_id"], ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("class_id", "teacher_user_id", "subject", name="uq_teaching_assignments_class_teacher_subject"),
     )
@@ -125,6 +129,53 @@ def upgrade() -> None:
         op.execute(f"REVOKE ALL PRIVILEGES ON TABLE {table} FROM PUBLIC, anon, authenticated, service_role")
         op.execute(f"GRANT {grants} ON TABLE {table} TO sage_app")
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+
+
+    op.execute("""
+        CREATE SCHEMA IF NOT EXISTS sage_private;
+        REVOKE ALL ON SCHEMA sage_private FROM PUBLIC;
+        GRANT USAGE ON SCHEMA sage_private TO sage_app;
+
+        CREATE FUNCTION sage_private.sage_can_view_institution_user(target_user_id uuid)
+        RETURNS boolean
+        LANGUAGE sql
+        STABLE
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public, sage_private, pg_temp
+        AS $sage$
+            SELECT EXISTS (
+                SELECT 1
+                FROM public.users actor
+                JOIN public.users target ON target.id = target_user_id
+                WHERE actor.auth_user_id::text = current_setting('sage.auth_user_id', true)
+                  AND actor.is_active = true
+                  AND (
+                    (actor.role = 'institution_admin'
+                      AND target.institution_id = actor.institution_id)
+                    OR
+                    (actor.role = 'teacher'
+                      AND target.role = 'student'
+                      AND target.institution_id = actor.institution_id
+                      AND EXISTS (
+                        SELECT 1
+                        FROM public.student_enrolments se
+                        JOIN public.teaching_assignments ta
+                          ON ta.class_id = se.class_id
+                         AND ta.teacher_user_id = actor.id
+                         AND ta.is_active = true
+                        WHERE se.student_user_id = target.id
+                          AND se.status = 'active'
+                      ))
+                  )
+            )
+        $sage$;
+        REVOKE ALL ON FUNCTION sage_private.sage_can_view_institution_user(uuid) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION sage_private.sage_can_view_institution_user(uuid) TO sage_app;
+
+        CREATE POLICY sage_users_select_institution_roster ON public.users
+        FOR SELECT TO sage_app
+        USING (sage_private.sage_can_view_institution_user(id));
+    """)
 
     op.execute("""
         CREATE POLICY sage_academic_sessions_select ON academic_sessions
