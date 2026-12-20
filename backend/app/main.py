@@ -39,8 +39,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    # Browser requests use JSON and a Supabase bearer token. Let Starlette
+    # reflect the requested headers/methods for trusted origins so additional
+    # browser/client headers do not make the preflight fail.
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
