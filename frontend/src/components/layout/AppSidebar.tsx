@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, BookOpen, Brain, ClipboardList,
   ChartNoAxesCombined, CalendarDays, Settings,
-  Bell, X, GraduationCap, UserRound, ShieldCheck, FilePenLine, Building2
+  Bell, X, GraduationCap, UserRound, ShieldCheck, FilePenLine, Building2, School
 } from "lucide-react";
 import { getAuthenticatedProfile } from "@/lib/api";
 
@@ -96,6 +96,11 @@ export default function AppSidebar({
                 className={`sage-sidebar-link ${pathname.startsWith("/admin/institutions") ? "active" : ""}`}>
                 <Building2 size={19} />
                 <span>Institution Management</span>
+              </Link>
+              <Link href="/admin/academic" onClick={onClose}
+                className={`sage-sidebar-link ${pathname.startsWith("/admin/academic") ? "active" : ""}`}>
+                <School size={19} />
+                <span>Academic Organisation</span>
               </Link>
             </nav>
             <div className="sage-sidebar-label">ACADEMIC GOVERNANCE</div>
