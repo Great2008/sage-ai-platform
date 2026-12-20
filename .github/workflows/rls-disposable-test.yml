@@ -433,14 +433,14 @@ jobs:
           $body$;
 
           DO $body$
+          DECLARE affected integer;
           BEGIN
-            BEGIN
-              UPDATE users SET role = 'admin'
-              WHERE auth_user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-              RAISE EXCEPTION 'FAIL: application role changed a user role';
-            EXCEPTION WHEN insufficient_privilege THEN
-              NULL;
-            END;
+            UPDATE users SET role = 'admin'
+            WHERE auth_user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+            GET DIAGNOSTICS affected = ROW_COUNT;
+            IF affected <> 0 THEN
+              RAISE EXCEPTION 'FAIL: learner changed a user role';
+            END IF;
           END
           $body$;
 
