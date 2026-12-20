@@ -241,7 +241,7 @@ def upgrade() -> None:
                     OR (u.role = 'student' AND EXISTS (
                         SELECT 1 FROM student_enrolments se
                         WHERE se.class_id = institution_classes.id AND se.student_user_id = u.id AND se.status = 'active'
-                    )))
+                    ))))
         );
         CREATE POLICY sage_institution_classes_admin_write ON institution_classes
         FOR ALL TO sage_app USING (
