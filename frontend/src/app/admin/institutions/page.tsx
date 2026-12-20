@@ -7,6 +7,9 @@ import {
   createInstitution,
   getInstitutions,
   updateInstitution,
+  getInstitutionAdmins,
+  provisionInstitutionAdmin,
+  type InstitutionAdmin,
   type SageInstitution,
 } from "@/lib/institutions";
 import { Building2, Plus, RefreshCw } from "lucide-react";
@@ -21,6 +24,9 @@ export default function InstitutionsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [adminEmails, setAdminEmails] = useState<Record<string, string>>({});
+  const [adminsByInstitution, setAdminsByInstitution] = useState<Record<string, InstitutionAdmin[]>>({});
+  const [provisioningFor, setProvisioningFor] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -34,6 +40,17 @@ export default function InstitutionsPage() {
       }
       const result = await getInstitutions();
       setItems(result.institutions);
+      if (profile.role === "sage_superadmin") {
+        const adminResults = await Promise.all(result.institutions.map(async (institution) => {
+          try {
+            const admins = await getInstitutionAdmins(institution.id);
+            return [institution.id, admins.admins] as const;
+          } catch {
+            return [institution.id, []] as const;
+          }
+        }));
+        setAdminsByInstitution(Object.fromEntries(adminResults));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load institution information.");
     } finally {
@@ -118,7 +135,32 @@ export default function InstitutionsPage() {
                 <p style={{ color: "#6b6472", margin: "4px 0", fontSize: 13 }}>{item.institution_type.replaceAll("_", " ")} · {item.country}</p>
                 <span style={{ color: item.is_active ? "#176b40" : "#a23b3b", fontSize: 12, fontWeight: 700 }}>{item.is_active ? "Active" : "Suspended"}</span>
               </div>
-              {role === "sage_superadmin" && <button type="button" onClick={() => void toggle(item)} style={secondary}>{item.is_active ? "Suspend" : "Reactivate"}</button>}
+              {role === "sage_superadmin" && (
+                <div style={{ display: "grid", gap: 10, minWidth: 260, maxWidth: 360 }}>
+                  <button type="button" onClick={() => void toggle(item)} style={secondary}>{item.is_active ? "Suspend" : "Reactivate"}</button>
+                  <div>
+                    <strong style={{ color: "#30243b", fontSize: 13 }}>Institution Admins</strong>
+                    {(adminsByInstitution[item.id] ?? []).length === 0 ? (
+                      <p style={{ color: "#6b6472", fontSize: 12, margin: "5px 0" }}>No administrators assigned yet.</p>
+                    ) : (adminsByInstitution[item.id] ?? []).map((admin) => (
+                      <p key={admin.id} style={{ color: "#4c4058", fontSize: 12, margin: "5px 0" }}>{admin.full_name} · {admin.email}</p>
+                    ))}
+                  </div>
+                  <form onSubmit={(event) => { event.preventDefault(); void provision(item); }} style={{ display: "flex", gap: 6 }}>
+                    <input
+                      required
+                      type="email"
+                      value={adminEmails[item.id] ?? ""}
+                      onChange={(event) => setAdminEmails((current) => ({ ...current, [item.id]: event.target.value }))}
+                      placeholder="Existing SAGE account email"
+                      style={{ ...input, minWidth: 0, padding: "9px 10px", fontSize: 12 }}
+                    />
+                    <button type="submit" disabled={provisioningFor === item.id || !item.is_active} style={primary}>
+                      {provisioningFor === item.id ? "Assigning…" : "Assign"}
+                    </button>
+                  </form>
+                </div>
+              )}
             </article>
           ))}
         </section>
