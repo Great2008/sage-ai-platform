@@ -646,14 +646,18 @@ jobs:
           SET role = 'institution_admin',
               institution_id = '10000000-0000-4000-8000-000000000001'
           WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
-          IF NOT EXISTS (
-            SELECT 1 FROM users
-            WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
-              AND role = 'institution_admin'
-              AND institution_id = '10000000-0000-4000-8000-000000000001'
-          ) THEN
-            RAISE EXCEPTION 'FAIL: Superadmin cannot provision an existing independent account';
-          END IF;
+          DO $body$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM users
+              WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
+                AND role = 'institution_admin'
+                AND institution_id = '10000000-0000-4000-8000-000000000001'
+            ) THEN
+              RAISE EXCEPTION 'FAIL: Superadmin cannot provision an existing independent account';
+            END IF;
+          END
+          $body$;
           INSERT INTO institution_admin_provisioning_events (
             id, institution_id, target_user_id, actor_user_id, action
           ) VALUES (
@@ -663,9 +667,13 @@ jobs:
             '99999999-9999-4999-8999-999999999999',
             'provisioned'
           );
-          IF (SELECT count(*) FROM institution_admin_provisioning_events) <> 1 THEN
-            RAISE EXCEPTION 'FAIL: Superadmin cannot write provisioning audit event';
-          END IF;
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM institution_admin_provisioning_events) <> 1 THEN
+              RAISE EXCEPTION 'FAIL: Superadmin cannot write provisioning audit event';
+            END IF;
+          END
+          $body$;
 
           ROLLBACK;
 
