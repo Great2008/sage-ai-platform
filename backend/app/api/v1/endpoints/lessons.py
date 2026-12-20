@@ -304,24 +304,24 @@ def generate_lesson_draft(request: GenerateLessonDraftRequest, db: Session = Dep
         db.add(lesson)
         db.flush()
         version = LessonVersion(
-        lesson_id=lesson.id,
-        version_number=1,
-        content={"sections": sections, "metadata": {
-            "curriculum": request.curriculum.strip(),
-            "education_level": request.education_level.strip(),
-            "subject": request.subject.strip(),
-            "topic": request.topic.strip(),
-            "subtopic": request.subtopic.strip() if request.subtopic else None,
-            "title": request.title.strip(),
-            "summary": content["summary"].strip()[:2000],
-            "learning_objectives": [str(item).strip()[:300] for item in generated_objectives[:12] if str(item).strip()],
-            "estimated_minutes": request.estimated_minutes,
-            "access_type": request.access_type,
-        }},
-        status="draft",
-        requested_publication_scope="institution" if institution_id else "platform",
-        created_by_user_id=actor.id,
-    )
+            lesson_id=lesson.id,
+            version_number=1,
+            content={"sections": sections, "metadata": {
+                "curriculum": request.curriculum.strip(),
+                "education_level": request.education_level.strip(),
+                "subject": request.subject.strip(),
+                "topic": request.topic.strip(),
+                "subtopic": request.subtopic.strip() if request.subtopic else None,
+                "title": request.title.strip(),
+                "summary": content["summary"].strip()[:2000],
+                "learning_objectives": [str(item).strip()[:300] for item in generated_objectives[:12] if str(item).strip()],
+                "estimated_minutes": request.estimated_minutes,
+                "access_type": request.access_type,
+            }},
+            status="draft",
+            requested_publication_scope="institution" if institution_id else "platform",
+            created_by_user_id=actor.id,
+        )
         db.add(version)
         db.commit()
         db.refresh(lesson)
