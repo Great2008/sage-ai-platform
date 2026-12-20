@@ -18,8 +18,8 @@ This milestone extends these structures; it must not create a second identity sy
 ### 17A — Institution administration foundation
 1. Institution profile and lifecycle (name, type, country, active/suspended state).
 2. Institution Admin dashboard and institution-scoped overview.
-3. Trusted provisioning and assignment of Institution Admins; no public self-promotion or client-controlled role changes.
-4. Staff directory with role and active-state visibility.
+3. Trusted provisioning of Institution Admins from an existing active, unassigned SAGE student or teacher account; no public self-promotion or client-controlled role changes. The action is audited.
+4. Institution-scoped directory of active student and teacher accounts for authorised enrolment and assignment.
 5. Institution-scoped API authorization and database RLS tests.
 
 ### 17B — Academic organisation
@@ -35,6 +35,18 @@ This milestone extends these structures; it must not create a second identity sy
 3. Student participation and progress summaries.
 4. Institution reports with filters for academic session, class, subject and date range.
 5. CSV export only after access controls and privacy review.
+
+
+## Implemented foundation on PR #19
+
+- Superadmins can register institutions, suspend/reactivate them, and provision an Institution Admin by the email of an existing active, unassigned SAGE student or teacher account.
+- Provisioning changes the database-backed role and institution membership in one transaction and records an audit event. Client payloads cannot supply a role or institution ID.
+- Institution Admins can create academic sessions and classes, enrol existing institution students, and assign existing institution teachers to class subjects.
+- Teachers are limited to their assigned classes and enrolled learners. Students see only their own class and enrolment records.
+- Composite foreign keys prevent cross-institution class, session, student and teacher references. RLS policies and disposable PostgreSQL checks cover institution isolation.
+- Independent learner and teacher accounts remain unlinked until an authorised Superadmin provisions them.
+
+Provisioning requires the intended Institution Admin to register a normal SAGE account and complete the existing learning-profile onboarding first. A Superadmin then enters that account's email in Institution Management. No user account is created by this endpoint, and no password or authentication credential is handled by SAGE's institution API.
 
 ## Roles and access rules
 
