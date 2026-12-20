@@ -35,3 +35,23 @@ export function updateInstitution(
     { method: "PATCH", body: JSON.stringify(input) },
   );
 }
+
+
+export type InstitutionAdmin = {
+  id: string;
+  full_name: string;
+  email: string;
+};
+
+export function getInstitutionAdmins(institutionId: string) {
+  return sageApiFetch<{ admins: InstitutionAdmin[] }>(
+    `/api/v1/institutions/${encodeURIComponent(institutionId)}/admins`,
+  );
+}
+
+export function provisionInstitutionAdmin(institutionId: string, email: string) {
+  return sageApiFetch<{ admin: InstitutionAdmin & { role: string; institution_id: string } }>(
+    `/api/v1/institutions/${encodeURIComponent(institutionId)}/admins`,
+    { method: "POST", body: JSON.stringify({ email }) },
+  );
+}
