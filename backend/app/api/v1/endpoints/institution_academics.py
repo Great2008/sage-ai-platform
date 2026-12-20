@@ -208,6 +208,32 @@ def list_institution_members(role: str = "student", db: Session = Depends(get_au
     ]}
 
 
+
+@router.get("/classes/{class_id}/assignments")
+def list_class_assignments(class_id: UUID, db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("institution_admin", "teacher"))
+    class_item = db.query(InstitutionClass).filter(
+        InstitutionClass.id == class_id,
+        InstitutionClass.institution_id == actor.institution_id,
+    ).one_or_none()
+    if class_item is None:
+        raise HTTPException(status_code=404, detail="Class not found.")
+    query = db.query(TeachingAssignment, User).join(
+        User, User.id == TeachingAssignment.teacher_user_id
+    ).filter(
+        TeachingAssignment.class_id == class_id,
+        TeachingAssignment.is_active.is_(True),
+    )
+    if actor.role == "teacher":
+        query = query.filter(TeachingAssignment.teacher_user_id == actor.id)
+    rows = query.order_by(TeachingAssignment.subject, User.full_name).all()
+    return {"assignments": [
+        {"id": str(assignment.id), "teacher_user_id": str(teacher.id),
+         "teacher_name": teacher.full_name, "subject": assignment.subject}
+        for assignment, teacher in rows
+    ]}
+
+
 @router.get("/classes/{class_id}/enrolments")
 def list_enrolments(class_id: UUID, db: Session = Depends(get_authenticated_db)):
     actor = _actor(db, ("institution_admin", "teacher"))
