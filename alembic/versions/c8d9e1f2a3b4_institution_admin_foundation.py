@@ -22,7 +22,7 @@ def upgrade() -> None:
         RETURNS boolean
         LANGUAGE sql
         STABLE
-        SECURITY DEFINER
+        SECURITY INVOKER
         SET search_path = public, pg_temp
         AS $$
             SELECT EXISTS (
