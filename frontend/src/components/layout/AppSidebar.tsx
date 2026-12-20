@@ -97,11 +97,13 @@ export default function AppSidebar({
                 <Building2 size={19} />
                 <span>Institution Management</span>
               </Link>
-              <Link href="/admin/academic" onClick={onClose}
-                className={`sage-sidebar-link ${pathname.startsWith("/admin/academic") ? "active" : ""}`}>
-                <School size={19} />
-                <span>Academic Organisation</span>
-              </Link>
+              {role === "institution_admin" && (
+                <Link href="/admin/academic" onClick={onClose}
+                  className={`sage-sidebar-link ${pathname.startsWith("/admin/academic") ? "active" : ""}`}>
+                  <School size={19} />
+                  <span>Academic Organisation</span>
+                </Link>
+              )}
             </nav>
             <div className="sage-sidebar-label">ACADEMIC GOVERNANCE</div>
             <nav className="sage-sidebar-nav">
