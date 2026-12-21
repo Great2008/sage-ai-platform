@@ -124,6 +124,21 @@ export default function InstitutionsPage() {
     }
   }
 
+  async function provisionMember(institution: SageInstitution) {
+    const email = (memberEmails[institution.id] ?? "").trim();
+    const role = memberRoles[institution.id] ?? "student";
+    if (!email) { setError("Enter the email address of an existing independent SAGE student or teacher account."); return; }
+    setMemberProvisioningFor(institution.id); setError(""); setNotice("");
+    try {
+      const result = await provisionInstitutionMember(institution.id, email, role);
+      setMembersByInstitution((current) => ({ ...current, [institution.id]: [...(current[institution.id] ?? []), result.member] }));
+      setMemberEmails((current) => ({ ...current, [institution.id]: "" }));
+      setNotice(result.member.full_name + " has been linked to " + institution.name + " as a " + role + ".");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add this institution member.");
+    } finally { setMemberProvisioningFor(null); }
+  }
+
   return (
     <AppShell title="Institution Management">
       <main style={{ maxWidth: 1050, margin: "0 auto", padding: "12px 0 44px" }}>
