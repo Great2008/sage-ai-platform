@@ -65,6 +65,27 @@ def _serialize(institution: Institution) -> dict:
 
 
 
+class InstitutionMemberProvisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=5, max_length=255)
+    role: str
+
+    @field_validator("email")
+    @classmethod
+    def clean_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if "@" not in value or value.startswith("@") or value.endswith("@"):
+            raise ValueError("Enter a valid existing SAGE account email.")
+        return value
+
+    @field_validator("role")
+    @classmethod
+    def valid_member_role(cls, value: str) -> str:
+        if value not in ("student", "teacher"):
+            raise ValueError("Institution members must be students or teachers.")
+        return value
+
+
 class InstitutionAdminProvisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=5, max_length=255)
@@ -150,6 +171,65 @@ def provision_institution_admin(
             "institution_id": str(institution.id),
         }
     }
+
+
+@router.get("/{institution_id}/members")
+def list_institution_members(institution_id: UUID, role: str, db: Session = Depends(get_authenticated_db)):
+    _actor(db, ("sage_superadmin",))
+    if role not in ("student", "teacher"):
+        raise HTTPException(status_code=422, detail="Role must be student or teacher.")
+    institution = db.query(Institution).filter(Institution.id == institution_id).one_or_none()
+    if institution is None:
+        raise HTTPException(status_code=404, detail="Institution not found.")
+    members = db.query(User).filter(
+        User.institution_id == institution_id, User.role == role, User.is_active.is_(True),
+    ).order_by(User.full_name).all()
+    return {"members": [
+        {"id": str(item.id), "full_name": item.full_name, "email": item.email, "role": item.role}
+        for item in members
+    ]}
+
+
+@router.post("/{institution_id}/members", status_code=status.HTTP_201_CREATED)
+def provision_institution_member(
+    institution_id: UUID,
+    request: InstitutionMemberProvisionRequest,
+    db: Session = Depends(get_authenticated_db),
+):
+    actor = _actor(db, ("sage_superadmin",))
+    institution = db.query(Institution).filter(
+        Institution.id == institution_id,
+    ).with_for_update().one_or_none()
+    if institution is None:
+        raise HTTPException(status_code=404, detail="Institution not found.")
+    if not institution.is_active:
+        raise HTTPException(status_code=409, detail="Reactivate this institution before adding members.")
+    matches = db.query(User).filter(
+        func.lower(User.email) == request.email,
+    ).with_for_update().all()
+    if len(matches) != 1:
+        raise HTTPException(
+            status_code=404 if not matches else 409,
+            detail="A unique existing SAGE account with this email was not found.",
+        )
+    target = matches[0]
+    if not target.is_active:
+        raise HTTPException(status_code=409, detail="The SAGE account is inactive.")
+    if target.role != request.role:
+        raise HTTPException(status_code=409, detail=f"This account is not an independent {request.role} account.")
+    if target.institution_id is not None:
+        raise HTTPException(status_code=409, detail="This account is already linked to an institution.")
+    target.institution_id = institution.id
+    db.add(InstitutionAdminProvisioningEvent(
+        institution_id=institution.id, target_user_id=target.id,
+        actor_user_id=actor.id, action=f"{request.role}_provisioned",
+    ))
+    db.commit()
+    return {"member": {
+        "id": str(target.id), "full_name": target.full_name,
+        "email": target.email, "role": target.role,
+        "institution_id": str(institution.id),
+    }}
 
 
 @router.get("")

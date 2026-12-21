@@ -11,6 +11,9 @@ import {
   provisionInstitutionAdmin,
   type InstitutionAdmin,
   type SageInstitution,
+  getInstitutionMembers,
+  provisionInstitutionMember,
+  type InstitutionMember,
 } from "@/lib/institutions";
 import { Building2, Plus, RefreshCw } from "lucide-react";
 
@@ -27,6 +30,10 @@ export default function InstitutionsPage() {
   const [adminEmails, setAdminEmails] = useState<Record<string, string>>({});
   const [adminsByInstitution, setAdminsByInstitution] = useState<Record<string, InstitutionAdmin[]>>({});
   const [provisioningFor, setProvisioningFor] = useState<string | null>(null);
+  const [membersByInstitution, setMembersByInstitution] = useState<Record<string, InstitutionMember[]>>({});
+  const [memberEmails, setMemberEmails] = useState<Record<string, string>>({});
+  const [memberRoles, setMemberRoles] = useState<Record<string, "student" | "teacher">>({});
+  const [memberProvisioningFor, setMemberProvisioningFor] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -41,15 +48,26 @@ export default function InstitutionsPage() {
       const result = await getInstitutions();
       setItems(result.institutions);
       if (profile.role === "sage_superadmin") {
-        const adminResults = await Promise.all(result.institutions.map(async (institution) => {
-          try {
-            const admins = await getInstitutionAdmins(institution.id);
-            return [institution.id, admins.admins] as const;
-          } catch {
-            return [institution.id, []] as const;
-          }
-        }));
+        const [adminResults, studentResults, teacherResults] = await Promise.all([
+          Promise.all(result.institutions.map(async (institution) => {
+            try { const admins = await getInstitutionAdmins(institution.id); return [institution.id, admins.admins] as const; }
+            catch { return [institution.id, []] as const; }
+          })),
+          Promise.all(result.institutions.map(async (institution) => {
+            try { const members = await getInstitutionMembers(institution.id, "student"); return [institution.id, members.members] as const; }
+            catch { return [institution.id, []] as const; }
+          })),
+          Promise.all(result.institutions.map(async (institution) => {
+            try { const members = await getInstitutionMembers(institution.id, "teacher"); return [institution.id, members.members] as const; }
+            catch { return [institution.id, []] as const; }
+          })),
+        ]);
         setAdminsByInstitution(Object.fromEntries(adminResults));
+        setMembersByInstitution(Object.fromEntries(result.institutions.map((institution) => [
+          institution.id,
+          [...(studentResults.find(([id]) => id === institution.id)?.[1] ?? []),
+           ...(teacherResults.find(([id]) => id === institution.id)?.[1] ?? [])],
+        ])));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load institution information.");
@@ -104,6 +122,21 @@ export default function InstitutionsPage() {
     } finally {
       setProvisioningFor(null);
     }
+  }
+
+  async function provisionMember(institution: SageInstitution) {
+    const email = (memberEmails[institution.id] ?? "").trim();
+    const role = memberRoles[institution.id] ?? "student";
+    if (!email) { setError("Enter the email address of an existing independent SAGE student or teacher account."); return; }
+    setMemberProvisioningFor(institution.id); setError(""); setNotice("");
+    try {
+      const result = await provisionInstitutionMember(institution.id, email, role);
+      setMembersByInstitution((current) => ({ ...current, [institution.id]: [...(current[institution.id] ?? []), result.member] }));
+      setMemberEmails((current) => ({ ...current, [institution.id]: "" }));
+      setNotice(result.member.full_name + " has been linked to " + institution.name + " as a " + role + ".");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add this institution member.");
+    } finally { setMemberProvisioningFor(null); }
   }
 
   return (
@@ -181,6 +214,31 @@ export default function InstitutionsPage() {
                       {provisioningFor === item.id ? "Assigning…" : "Assign"}
                     </button>
                   </form>
+                  <div style={{ borderTop: "1px solid #eee9f2", paddingTop: 10 }}>
+                    <strong style={{ color: "#30243b", fontSize: 13 }}>Institution members</strong>
+                    {(membersByInstitution[item.id] ?? []).map((member) => (
+                      <p key={member.id} style={{ color: "#4c4058", fontSize: 12, margin: "5px 0" }}>
+                        {member.full_name} · {member.email} · {member.role}
+                      </p>
+                    ))}
+                    <form onSubmit={(event) => { event.preventDefault(); void provisionMember(item); }} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 105px auto", gap: 6, marginTop: 9 }}>
+                      <input required type="email" value={memberEmails[item.id] ?? ""}
+                        onChange={(event) => setMemberEmails((current) => ({ ...current, [item.id]: event.target.value }))}
+                        placeholder="Existing SAGE account email"
+                        style={{ ...input, minWidth: 0, padding: "9px 10px", fontSize: 12 }} />
+                      <select value={memberRoles[item.id] ?? "student"}
+                        onChange={(event) => setMemberRoles((current) => ({ ...current, [item.id]: event.target.value as "student" | "teacher" }))}
+                        style={{ ...input, padding: "9px 6px", fontSize: 12 }}>
+                        <option value="student">Student</option><option value="teacher">Teacher</option>
+                      </select>
+                      <button type="submit" disabled={memberProvisioningFor === item.id || !item.is_active} style={primary}>
+                        {memberProvisioningFor === item.id ? "Adding…" : "Add"}
+                      </button>
+                    </form>
+                    <p style={{ color: "#6b6472", fontSize: 11, margin: "6px 0 0" }}>
+                      Links an existing active, unassigned account. It does not create accounts or change their student/teacher role.
+                    </p>
+                  </div>
                 </div>
               )}
             </article>

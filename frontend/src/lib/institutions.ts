@@ -55,3 +55,28 @@ export function provisionInstitutionAdmin(institutionId: string, email: string) 
     { method: "POST", body: JSON.stringify({ email }) },
   );
 }
+
+
+export type InstitutionMember = {
+  id: string;
+  full_name: string;
+  email: string;
+  role: "student" | "teacher";
+};
+
+export function getInstitutionMembers(institutionId: string, role: "student" | "teacher") {
+  return sageApiFetch<{ members: InstitutionMember[] }>(
+    `/api/v1/institutions/${encodeURIComponent(institutionId)}/members?role=${role}`,
+  );
+}
+
+export function provisionInstitutionMember(
+  institutionId: string,
+  email: string,
+  role: "student" | "teacher",
+) {
+  return sageApiFetch<{ member: InstitutionMember & { institution_id: string } }>(
+    `/api/v1/institutions/${encodeURIComponent(institutionId)}/members`,
+    { method: "POST", body: JSON.stringify({ email, role }) },
+  );
+}
