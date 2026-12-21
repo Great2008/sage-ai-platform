@@ -187,8 +187,12 @@ def create_institution(
         is_active=True,
     )
     db.add(institution)
-    db.commit()
+    # Keep the authenticated transaction-local RLS identity active while
+    # PostgreSQL-generated fields are loaded. A refresh after commit starts a
+    # new transaction where sage.auth_user_id is no longer set.
+    db.flush()
     db.refresh(institution)
+    db.commit()
     return {"institution": _serialize(institution)}
 
 
