@@ -1,0 +1,90 @@
+"""Server-to-server endpoints used by KNOVA. Every request is signed with a shared secret."""
+import hashlib
+import hmac
+import os
+import time
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+
+router = APIRouter()
+MAX_CLOCK_SKEW_SECONDS = 300
+
+
+class RedeemRequest(BaseModel):
+    code: str = Field(pattern=r"^[A-HJ-NP-Z2-9]{8}$")
+    link_ref: UUID
+    display_name: str = Field(min_length=1, max_length=120)
+    guardian_pending: bool
+    terms_version: str = Field(min_length=1, max_length=20)
+
+
+class RevokeRequest(BaseModel):
+    link_ref: UUID
+
+
+def signature_for(secret: str, timestamp: str, action: str, body: bytes) -> str:
+    return hmac.new(secret.encode(), f"{timestamp}.{action}.".encode() + body, hashlib.sha256).hexdigest()
+
+
+def signature_is_valid(secret: str, action: str, timestamp: str, signature: str, body: bytes, now: float | None = None) -> bool:
+    try:
+        sent_at = int(timestamp)
+    except ValueError:
+        return False
+    if abs((now if now is not None else time.time()) - sent_at) > MAX_CLOCK_SKEW_SECONDS:
+        return False
+    return hmac.compare_digest(signature_for(secret, timestamp, action, body), signature)
+
+
+def signed(action: str):
+    async def check(request: Request, x_timestamp: str = Header(), x_signature: str = Header()) -> bytes:
+        secret = os.environ.get("SAGE_INTEGRATION_SECRET", "")
+        if len(secret) < 32:
+            raise HTTPException(503, "Integration is not configured")
+        body = await request.body()
+        if not signature_is_valid(secret, action, x_timestamp, x_signature, body):
+            raise HTTPException(401, "Invalid signature")
+        return body
+
+    return check
+
+
+def parse(model, body: bytes):
+    try:
+        return model.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(422, "Invalid request")
+
+
+@router.post("/links/redeem")
+def redeem(body: bytes = Depends(signed("links.redeem")), db: Session = Depends(get_db)):
+    data = parse(RedeemRequest, body)
+    try:
+        row = db.execute(
+            text("SELECT * FROM public.sage_integration_redeem_link(:code, :ref, :name, :pending, :terms)"),
+            {"code": data.code, "ref": data.link_ref, "name": data.display_name, "pending": data.guardian_pending, "terms": data.terms_version},
+        ).mappings().first()
+        db.commit()
+    except DBAPIError as error:
+        db.rollback()
+        if getattr(error.orig, "sqlstate", None) == "P0002":
+            raise HTTPException(404, "Invalid code")
+        raise
+    return {"institution": row["out_institution"], "class_name": row["out_class"], "status": row["out_status"]}
+
+
+@router.post("/links/revoke")
+def revoke(body: bytes = Depends(signed("links.revoke")), db: Session = Depends(get_db)):
+    data = parse(RevokeRequest, body)
+    found = db.execute(text("SELECT public.sage_integration_revoke_link(:ref)"), {"ref": data.link_ref}).scalar()
+    db.commit()
+    if not found:
+        raise HTTPException(404, "Link not found")
+    return {"ok": True}

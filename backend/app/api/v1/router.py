@@ -8,6 +8,7 @@ from app.api.v1.endpoints.planner import router as planner_router
 from app.api.v1.endpoints.lessons import router as lessons_router
 from app.api.v1.endpoints.institutions import router as institutions_router
 from app.api.v1.endpoints.institution_academics import router as institution_academics_router
+from app.api.v1.endpoints.integration import router as integration_router
 
 api_router = APIRouter()
 api_router.include_router(auth_router, prefix="/auth", tags=["authentication"])
@@ -19,3 +20,4 @@ api_router.include_router(planner_router, prefix="/planner", tags=["study planne
 api_router.include_router(lessons_router, prefix="/lessons", tags=["structured lessons"])
 api_router.include_router(institutions_router, prefix="/institutions", tags=["institution administration"])
 api_router.include_router(institution_academics_router, prefix="/institutions/academic", tags=["institution academic organisation"])
+api_router.include_router(integration_router, prefix="/integration", tags=["integration"], include_in_schema=False)
