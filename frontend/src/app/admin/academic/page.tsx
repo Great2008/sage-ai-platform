@@ -2,7 +2,6 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
-import SchoolCodes from "@/components/SchoolCodes";
 import { getAuthenticatedProfile } from "@/lib/api";
 import {
   AcademicSession,
@@ -255,9 +254,6 @@ export default function AcademicOrganisationPage() {
               <p key={assignment.id} style={{ borderTop: "1px solid #eee9f2", padding: "9px 0", margin: 0, color: "#4c4058", fontSize: 13 }}>{assignment.teacher_name} · {assignment.subject}</p>
             ))}
           </section>
-        )}
-        {(role === "institution_admin" || role === "teacher") && selectedClassId && (
-          <SchoolCodes classId={selectedClassId} canManage={role === "institution_admin"} />
         )}
       </main>
     </AppShell>
