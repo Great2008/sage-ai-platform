@@ -1,0 +1,268 @@
+"""School codes, school-managed student lists and KNOVA link requests.
+
+Replaces the class-code linking from the two earlier school-link migrations.
+
+Revision ID: c5e7a9b1d3f6
+Revises: b4d6f8a0c2e5
+Create Date: 2026-12-25
+"""
+from typing import Sequence, Union
+from alembic import op
+
+revision: str = "c5e7a9b1d3f6"
+down_revision: Union[str, Sequence[str], None] = "b4d6f8a0c2e5"
+branch_labels = None
+depends_on = None
+
+ADMIN_OF = """EXISTS (SELECT 1 FROM users u
+        WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+          AND u.is_active = true AND u.role = 'institution_admin'
+          AND u.institution_id = {table}.institution_id)"""
+
+TEACHER_OF_CLASS = """EXISTS (SELECT 1 FROM users u
+        JOIN teaching_assignments ta ON ta.teacher_user_id = u.id AND ta.is_active = true
+        WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+          AND u.is_active = true AND u.role = 'teacher'
+          AND u.institution_id = {table}.institution_id AND ta.class_id = {class_ref})"""
+
+
+def upgrade() -> None:
+    # Clean break: the first version of linking used class codes and held test data only.
+    op.execute("""
+        DROP FUNCTION IF EXISTS public.sage_integration_redeem_link(text, uuid, text, boolean, text);
+        DROP FUNCTION IF EXISTS public.sage_integration_revoke_link(uuid);
+        DROP TABLE IF EXISTS public.knova_student_links;
+        DROP TABLE IF EXISTS public.school_join_codes;
+    """)
+
+    op.execute("""
+        CREATE FUNCTION public.sage_generate_school_code() RETURNS text
+        LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, public AS $sage$
+        DECLARE
+            alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            bytes bytea := decode(replace(gen_random_uuid()::text, '-', ''), 'hex');
+            result text := '';
+            i integer;
+        BEGIN
+            FOR i IN 0..7 LOOP
+                result := result || substr(alphabet, (get_byte(bytes, i) % 32) + 1, 1);
+            END LOOP;
+            RETURN result;
+        END
+        $sage$;
+
+        ALTER TABLE public.institutions ADD COLUMN school_code text;
+        CREATE UNIQUE INDEX institutions_school_code_key ON public.institutions (school_code);
+    """)
+    op.execute("""
+        DO $sage$
+        DECLARE r record;
+        BEGIN
+            FOR r IN SELECT id FROM public.institutions WHERE school_code IS NULL LOOP
+                LOOP
+                    BEGIN
+                        UPDATE public.institutions SET school_code = public.sage_generate_school_code() WHERE id = r.id;
+                        EXIT;
+                    EXCEPTION WHEN unique_violation THEN
+                        NULL;
+                    END;
+                END LOOP;
+            END LOOP;
+        END
+        $sage$;
+        ALTER TABLE public.institutions
+            ALTER COLUMN school_code SET DEFAULT public.sage_generate_school_code(),
+            ALTER COLUMN school_code SET NOT NULL,
+            ADD CONSTRAINT institutions_school_code_format CHECK (school_code ~ '^[A-HJ-NP-Z2-9]{8}$');
+    """)
+
+    op.execute("""
+        CREATE TABLE public.school_students (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            institution_id uuid NOT NULL REFERENCES public.institutions (id) ON DELETE RESTRICT,
+            admission_number text NOT NULL CHECK (char_length(admission_number) BETWEEN 1 AND 40),
+            full_name text NOT NULL CHECK (char_length(full_name) BETWEEN 1 AND 120),
+            class_id uuid REFERENCES public.institution_classes (id) ON DELETE SET NULL,
+            guardian_name text CHECK (guardian_name IS NULL OR char_length(guardian_name) <= 120),
+            guardian_phone text CHECK (guardian_phone IS NULL OR char_length(guardian_phone) <= 30),
+            status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'left')),
+            created_at timestamptz NOT NULL DEFAULT now(),
+            updated_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE UNIQUE INDEX school_students_admission_key
+            ON public.school_students (institution_id, lower(admission_number));
+        CREATE INDEX school_students_class ON public.school_students (class_id);
+
+        CREATE TABLE public.knova_link_requests (
+            link_ref uuid PRIMARY KEY,
+            institution_id uuid NOT NULL REFERENCES public.institutions (id) ON DELETE RESTRICT,
+            school_student_id uuid REFERENCES public.school_students (id) ON DELETE RESTRICT,
+            claimed_admission_number text NOT NULL CHECK (char_length(claimed_admission_number) BETWEEN 1 AND 40),
+            display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 120),
+            status text NOT NULL CHECK (status IN ('pending_school', 'active', 'rejected', 'revoked')),
+            terms_version text NOT NULL,
+            requested_at timestamptz NOT NULL DEFAULT now(),
+            decided_at timestamptz,
+            decided_by_user_id uuid REFERENCES public.users (id) ON DELETE SET NULL,
+            revoked_at timestamptz,
+            CHECK (status <> 'active' OR school_student_id IS NOT NULL)
+        );
+        CREATE UNIQUE INDEX knova_link_requests_one_active
+            ON public.knova_link_requests (school_student_id) WHERE status = 'active';
+        CREATE INDEX knova_link_requests_pending
+            ON public.knova_link_requests (institution_id) WHERE status = 'pending_school';
+
+        ALTER TABLE public.school_students ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE public.knova_link_requests ENABLE ROW LEVEL SECURITY;
+        GRANT SELECT, INSERT, UPDATE ON public.school_students TO sage_app;
+        GRANT SELECT, UPDATE ON public.knova_link_requests TO sage_app;
+    """)
+
+    admin_students = ADMIN_OF.format(table="school_students")
+    teacher_students = TEACHER_OF_CLASS.format(table="school_students", class_ref="school_students.class_id")
+    admin_requests = ADMIN_OF.format(table="knova_link_requests")
+    op.execute(f"""
+        CREATE POLICY sage_school_students_admin ON public.school_students
+        FOR ALL TO sage_app USING ({admin_students})
+        WITH CHECK ({admin_students} AND (class_id IS NULL OR EXISTS (
+            SELECT 1 FROM institution_classes c
+            WHERE c.id = school_students.class_id AND c.institution_id = school_students.institution_id AND c.is_active)));
+
+        CREATE POLICY sage_school_students_teacher ON public.school_students
+        FOR SELECT TO sage_app USING (status = 'active' AND {teacher_students});
+
+        CREATE POLICY sage_knova_link_requests_admin ON public.knova_link_requests
+        FOR SELECT TO sage_app USING ({admin_requests});
+
+        CREATE POLICY sage_knova_link_requests_admin_update ON public.knova_link_requests
+        FOR UPDATE TO sage_app USING ({admin_requests}) WITH CHECK ({admin_requests});
+
+        CREATE POLICY sage_knova_link_requests_teacher ON public.knova_link_requests
+        FOR SELECT TO sage_app USING (status = 'active' AND EXISTS (
+            SELECT 1 FROM school_students s WHERE s.id = knova_link_requests.school_student_id
+              AND {TEACHER_OF_CLASS.format(table="s", class_ref="s.class_id")}));
+    """)
+
+    op.execute("""
+        DO $sage$
+        DECLARE r text;
+        BEGIN
+            FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+                    EXECUTE format('REVOKE ALL ON public.school_students, public.knova_link_requests FROM %I', r);
+                END IF;
+            END LOOP;
+        END
+        $sage$;
+    """)
+
+    # Staff-facing school code functions. They run as the owner but check who is calling.
+    op.execute("""
+        CREATE FUNCTION public.sage_my_school_code() RETURNS text
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
+            SELECT i.school_code FROM public.institutions i
+            JOIN public.users u ON u.institution_id = i.id
+            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+              AND u.is_active = true AND u.role = 'institution_admin' AND i.is_active = true
+        $sage$;
+
+        CREATE FUNCTION public.sage_rotate_school_code() RETURNS text
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
+        DECLARE
+            v_institution uuid;
+            v_code text;
+        BEGIN
+            SELECT u.institution_id INTO v_institution FROM public.users u
+            WHERE u.auth_user_id::text = current_setting('sage.auth_user_id', true)
+              AND u.is_active = true AND u.role = 'institution_admin';
+            IF v_institution IS NULL THEN
+                RAISE EXCEPTION 'not_allowed' USING ERRCODE = '42501';
+            END IF;
+            LOOP
+                BEGIN
+                    UPDATE public.institutions SET school_code = public.sage_generate_school_code()
+                    WHERE id = v_institution RETURNING school_code INTO v_code;
+                    RETURN v_code;
+                EXCEPTION WHEN unique_violation THEN
+                    NULL;
+                END;
+            END LOOP;
+        END
+        $sage$;
+    """)
+
+    # Server-to-server functions used by KNOVA through signed requests.
+    op.execute("""
+        CREATE FUNCTION public.sage_integration_link_status(p_link_ref uuid)
+        RETURNS TABLE (out_institution text, out_class text, out_status text)
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
+            SELECT i.name::text, CASE WHEN r.status = 'active' THEN c.name::text END, r.status
+            FROM public.knova_link_requests r
+            JOIN public.institutions i ON i.id = r.institution_id
+            LEFT JOIN public.school_students s ON s.id = r.school_student_id
+            LEFT JOIN public.institution_classes c ON c.id = s.class_id
+            WHERE r.link_ref = p_link_ref
+        $sage$;
+
+        CREATE FUNCTION public.sage_integration_request_link(
+            p_school_code text, p_link_ref uuid, p_display_name text, p_admission_number text, p_terms_version text
+        )
+        RETURNS TABLE (out_institution text, out_class text, out_status text)
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
+        DECLARE
+            v_institution uuid;
+        BEGIN
+            SELECT i.id INTO v_institution FROM public.institutions i
+            WHERE i.school_code = upper(p_school_code) AND i.is_active;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'invalid_code' USING ERRCODE = 'P0002';
+            END IF;
+            INSERT INTO public.knova_link_requests
+                (link_ref, institution_id, claimed_admission_number, display_name, status, terms_version)
+            VALUES (p_link_ref, v_institution, left(btrim(p_admission_number), 40), left(btrim(p_display_name), 120),
+                    'pending_school', p_terms_version)
+            ON CONFLICT (link_ref) DO NOTHING;
+            RETURN QUERY SELECT * FROM public.sage_integration_link_status(p_link_ref);
+        END
+        $sage$;
+
+        CREATE FUNCTION public.sage_integration_revoke_link(p_link_ref uuid) RETURNS boolean
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
+        BEGIN
+            PERFORM 1 FROM public.knova_link_requests WHERE link_ref = p_link_ref;
+            IF NOT FOUND THEN
+                RETURN false;
+            END IF;
+            UPDATE public.knova_link_requests SET status = 'revoked', revoked_at = now()
+            WHERE link_ref = p_link_ref AND status IN ('pending_school', 'active');
+            RETURN true;
+        END
+        $sage$;
+
+        REVOKE ALL ON FUNCTION public.sage_generate_school_code() FROM PUBLIC;
+        REVOKE ALL ON FUNCTION public.sage_my_school_code() FROM PUBLIC;
+        REVOKE ALL ON FUNCTION public.sage_rotate_school_code() FROM PUBLIC;
+        REVOKE ALL ON FUNCTION public.sage_integration_link_status(uuid) FROM PUBLIC;
+        REVOKE ALL ON FUNCTION public.sage_integration_request_link(text, uuid, text, text, text) FROM PUBLIC;
+        REVOKE ALL ON FUNCTION public.sage_integration_revoke_link(uuid) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION public.sage_my_school_code() TO sage_app;
+        GRANT EXECUTE ON FUNCTION public.sage_rotate_school_code() TO sage_app;
+        GRANT EXECUTE ON FUNCTION public.sage_integration_link_status(uuid) TO sage_app;
+        GRANT EXECUTE ON FUNCTION public.sage_integration_request_link(text, uuid, text, text, text) TO sage_app;
+        GRANT EXECUTE ON FUNCTION public.sage_integration_revoke_link(uuid) TO sage_app;
+    """)
+
+
+def downgrade() -> None:
+    op.execute("""
+        DROP FUNCTION IF EXISTS public.sage_integration_revoke_link(uuid);
+        DROP FUNCTION IF EXISTS public.sage_integration_request_link(text, uuid, text, text, text);
+        DROP FUNCTION IF EXISTS public.sage_integration_link_status(uuid);
+        DROP FUNCTION IF EXISTS public.sage_rotate_school_code();
+        DROP FUNCTION IF EXISTS public.sage_my_school_code();
+        DROP TABLE IF EXISTS public.knova_link_requests;
+        DROP TABLE IF EXISTS public.school_students;
+        ALTER TABLE public.institutions DROP CONSTRAINT IF EXISTS institutions_school_code_format;
+        ALTER TABLE public.institutions DROP COLUMN IF EXISTS school_code;
+        DROP FUNCTION IF EXISTS public.sage_generate_school_code();
+    """)

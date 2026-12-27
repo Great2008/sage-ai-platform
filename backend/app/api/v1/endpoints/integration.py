@@ -6,7 +6,7 @@ import time
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -17,15 +17,16 @@ router = APIRouter()
 MAX_CLOCK_SKEW_SECONDS = 300
 
 
-class RedeemRequest(BaseModel):
-    code: str = Field(pattern=r"^[A-HJ-NP-Z2-9]{8}$")
+class LinkRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    school_code: str = Field(pattern=r"^[A-HJ-NP-Z2-9]{8}$")
     link_ref: UUID
     display_name: str = Field(min_length=1, max_length=120)
-    guardian_pending: bool
+    admission_number: str = Field(min_length=1, max_length=40)
     terms_version: str = Field(min_length=1, max_length=20)
 
 
-class RevokeRequest(BaseModel):
+class LinkRef(BaseModel):
     link_ref: UUID
 
 
@@ -63,13 +64,18 @@ def parse(model, body: bytes):
         raise HTTPException(422, "Invalid request")
 
 
-@router.post("/links/redeem")
-def redeem(body: bytes = Depends(signed("links.redeem")), db: Session = Depends(get_db)):
-    data = parse(RedeemRequest, body)
+def as_link(row) -> dict:
+    return {"institution": row["out_institution"], "class_name": row["out_class"], "status": row["out_status"]}
+
+
+@router.post("/links/request")
+def request_link(body: bytes = Depends(signed("links.request")), db: Session = Depends(get_db)):
+    data = parse(LinkRequest, body)
     try:
         row = db.execute(
-            text("SELECT * FROM public.sage_integration_redeem_link(:code, :ref, :name, :pending, :terms)"),
-            {"code": data.code, "ref": data.link_ref, "name": data.display_name, "pending": data.guardian_pending, "terms": data.terms_version},
+            text("SELECT * FROM public.sage_integration_request_link(:code, :ref, :name, :admission, :terms)"),
+            {"code": data.school_code, "ref": data.link_ref, "name": data.display_name,
+             "admission": data.admission_number, "terms": data.terms_version},
         ).mappings().first()
         db.commit()
     except DBAPIError as error:
@@ -77,12 +83,21 @@ def redeem(body: bytes = Depends(signed("links.redeem")), db: Session = Depends(
         if getattr(error.orig, "sqlstate", None) == "P0002":
             raise HTTPException(404, "Invalid code")
         raise
-    return {"institution": row["out_institution"], "class_name": row["out_class"], "status": row["out_status"]}
+    return as_link(row)
+
+
+@router.post("/links/status")
+def link_status(body: bytes = Depends(signed("links.status")), db: Session = Depends(get_db)):
+    data = parse(LinkRef, body)
+    row = db.execute(text("SELECT * FROM public.sage_integration_link_status(:ref)"), {"ref": data.link_ref}).mappings().first()
+    if row is None:
+        raise HTTPException(404, "Link not found")
+    return as_link(row)
 
 
 @router.post("/links/revoke")
 def revoke(body: bytes = Depends(signed("links.revoke")), db: Session = Depends(get_db)):
-    data = parse(RevokeRequest, body)
+    data = parse(LinkRef, body)
     found = db.execute(text("SELECT public.sage_integration_revoke_link(:ref)"), {"ref": data.link_ref}).scalar()
     db.commit()
     if not found:

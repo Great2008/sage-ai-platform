@@ -4,36 +4,48 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import { getAuthenticatedProfile } from "@/lib/api";
 import {
-  createInstitution,
-  getInstitutions,
-  updateInstitution,
-  getInstitutionAdmins,
-  provisionInstitutionAdmin,
-  type InstitutionAdmin,
-  type SageInstitution,
+  AcademicSession,
+  InstitutionClass,
+  createAcademicSession,
+  createInstitutionClass,
+  getAcademicSessions,
+  getInstitutionClasses,
   getInstitutionMembers,
-  provisionInstitutionMember,
+  enrolStudent,
+  getClassEnrolments,
+  assignTeacher,
+  getClassAssignments,
   type InstitutionMember,
-} from "@/lib/institutions";
-import { Building2, Plus, RefreshCw } from "lucide-react";
+  type ClassEnrolment,
+  type TeachingAssignment,
+} from "@/lib/institution-academics";
+import { CalendarDays, School, Plus, RefreshCw } from "lucide-react";
 
-export default function InstitutionsPage() {
+export default function AcademicOrganisationPage() {
   const [role, setRole] = useState<string | null>(null);
-  const [items, setItems] = useState<SageInstitution[]>([]);
+  const [sessions, setSessions] = useState<AcademicSession[]>([]);
+  const [classes, setClasses] = useState<InstitutionClass[]>([]);
   const [name, setName] = useState("");
-  const [type, setType] = useState("school");
-  const [country, setCountry] = useState("Nigeria");
+  const [startsOn, setStartsOn] = useState("");
+  const [endsOn, setEndsOn] = useState("");
+  const [isCurrent, setIsCurrent] = useState(true);
+  const [sessionId, setSessionId] = useState("");
+  const [className, setClassName] = useState("");
+  const [gradeLevel, setGradeLevel] = useState("");
+  const [section, setSection] = useState("");
+  const [capacity, setCapacity] = useState("");
+  const [students, setStudents] = useState<InstitutionMember[]>([]);
+  const [teachers, setTeachers] = useState<InstitutionMember[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState("");
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [selectedTeacherId, setSelectedTeacherId] = useState("");
+  const [assignmentSubject, setAssignmentSubject] = useState("");
+  const [roster, setRoster] = useState<ClassEnrolment[]>([]);
+  const [assignments, setAssignments] = useState<TeachingAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [adminEmails, setAdminEmails] = useState<Record<string, string>>({});
-  const [adminsByInstitution, setAdminsByInstitution] = useState<Record<string, InstitutionAdmin[]>>({});
-  const [provisioningFor, setProvisioningFor] = useState<string | null>(null);
-  const [membersByInstitution, setMembersByInstitution] = useState<Record<string, InstitutionMember[]>>({});
-  const [memberEmails, setMemberEmails] = useState<Record<string, string>>({});
-  const [memberRoles, setMemberRoles] = useState<Record<string, "student" | "teacher">>({});
-  const [memberProvisioningFor, setMemberProvisioningFor] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -41,36 +53,28 @@ export default function InstitutionsPage() {
     try {
       const profile = await getAuthenticatedProfile();
       setRole(profile.role);
-      if (profile.role !== "institution_admin" && profile.role !== "sage_superadmin") {
-        setError("Your account does not have permission to manage institutions.");
+      if (!["institution_admin", "teacher", "student"].includes(profile.role ?? "")) {
+        setError("This page is available only to institution members.");
         return;
       }
-      const result = await getInstitutions();
-      setItems(result.institutions);
-      if (profile.role === "sage_superadmin") {
-        const [adminResults, studentResults, teacherResults] = await Promise.all([
-          Promise.all(result.institutions.map(async (institution) => {
-            try { const admins = await getInstitutionAdmins(institution.id); return [institution.id, admins.admins] as const; }
-            catch { return [institution.id, []] as const; }
-          })),
-          Promise.all(result.institutions.map(async (institution) => {
-            try { const members = await getInstitutionMembers(institution.id, "student"); return [institution.id, members.members] as const; }
-            catch { return [institution.id, []] as const; }
-          })),
-          Promise.all(result.institutions.map(async (institution) => {
-            try { const members = await getInstitutionMembers(institution.id, "teacher"); return [institution.id, members.members] as const; }
-            catch { return [institution.id, []] as const; }
-          })),
+      const [sessionResult, classResult] = await Promise.all([
+        getAcademicSessions(),
+        getInstitutionClasses(),
+      ]);
+      setSessions(sessionResult.sessions);
+      setClasses(classResult.classes);
+      setSessionId((current) => current || sessionResult.sessions.find((item) => item.is_current)?.id || sessionResult.sessions[0]?.id || "");
+      setSelectedClassId((current) => current || classResult.classes[0]?.id || "");
+      if (profile.role === "institution_admin") {
+        const [studentResult, teacherResult] = await Promise.all([
+          getInstitutionMembers("student"),
+          getInstitutionMembers("teacher"),
         ]);
-        setAdminsByInstitution(Object.fromEntries(adminResults));
-        setMembersByInstitution(Object.fromEntries(result.institutions.map((institution) => [
-          institution.id,
-          [...(studentResults.find(([id]) => id === institution.id)?.[1] ?? []),
-           ...(teacherResults.find(([id]) => id === institution.id)?.[1] ?? [])],
-        ])));
+        setStudents(studentResult.members);
+        setTeachers(teacherResult.members);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load institution information.");
+      setError(err instanceof Error ? err.message : "Could not load academic organisation.");
     } finally {
       setLoading(false);
     }
@@ -78,172 +82,179 @@ export default function InstitutionsPage() {
 
   useEffect(() => { void load(); }, [load]);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    if (!selectedClassId || (role !== "institution_admin" && role !== "teacher")) return;
+    let cancelled = false;
+    Promise.all([getClassEnrolments(selectedClassId), getClassAssignments(selectedClassId)])
+      .then(([rosterResult, assignmentResult]) => {
+        if (!cancelled) {
+          setRoster(rosterResult.students);
+          setAssignments(assignmentResult.assignments);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load class records.");
+      });
+    return () => { cancelled = true; };
+  }, [selectedClassId, role]);
+
+  async function addSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true); setError(""); setNotice("");
     try {
-      const result = await createInstitution({ name, institution_type: type, country });
-      setItems((current) => [...current, result.institution].sort((a, b) => a.name.localeCompare(b.name)));
+      const result = await createAcademicSession({ name, starts_on: startsOn, ends_on: endsOn, is_current: isCurrent });
+      setSessions((current) => [result.session, ...current.map((item) => isCurrent ? { ...item, is_current: false } : item)]);
+      setSessionId(result.session.id);
       setName("");
-      setNotice("Institution registered. An authorised Superadmin must provision its Institution Admin account.");
+      setNotice("Academic session created.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not register this institution.");
+      setError(err instanceof Error ? err.message : "Could not create academic session.");
     } finally { setSaving(false); }
   }
 
-  async function toggle(institution: SageInstitution) {
-    setError(""); setNotice("");
+  async function addClass(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true); setError(""); setNotice("");
     try {
-      const result = await updateInstitution(institution.id, { is_active: !institution.is_active });
-      setItems((current) => current.map((item) => item.id === institution.id ? result.institution : item));
-      setNotice(result.institution.is_active ? "Institution reactivated." : "Institution suspended.");
+      const result = await createInstitutionClass({
+        academic_session_id: sessionId,
+        name: className,
+        grade_level: gradeLevel,
+        ...(section.trim() ? { section: section.trim() } : {}),
+        ...(capacity.trim() ? { capacity: Number(capacity) } : {}),
+      });
+      setClasses((current) => [...current, result.class]);
+      setClassName(""); setGradeLevel(""); setSection(""); setCapacity("");
+      setNotice("Class created.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update institution status.");
-    }
+      setError(err instanceof Error ? err.message : "Could not create class.");
+    } finally { setSaving(false); }
   }
 
-  async function provision(institution: SageInstitution) {
-    const email = (adminEmails[institution.id] ?? "").trim();
-    if (!email) {
-      setError("Enter the email address of an existing SAGE account.");
-      return;
-    }
-    setProvisioningFor(institution.id); setError(""); setNotice("");
+  async function addStudentToClass(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedClassId || !selectedStudentId) return;
+    setSaving(true); setError(""); setNotice("");
     try {
-      const result = await provisionInstitutionAdmin(institution.id, email);
-      setAdminsByInstitution((current) => ({
-        ...current,
-        [institution.id]: [...(current[institution.id] ?? []), result.admin],
-      }));
-      setAdminEmails((current) => ({ ...current, [institution.id]: "" }));
-      setNotice(`${result.admin.full_name} has been assigned as Institution Admin for ${institution.name}.`);
+      await enrolStudent(selectedClassId, selectedStudentId);
+      const result = await getClassEnrolments(selectedClassId);
+      setRoster(result.students);
+      setSelectedStudentId("");
+      setNotice("Student enrolled in the selected class.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not provision the Institution Admin.");
-    } finally {
-      setProvisioningFor(null);
-    }
+      setError(err instanceof Error ? err.message : "Could not enrol student.");
+    } finally { setSaving(false); }
   }
 
-  async function provisionMember(institution: SageInstitution) {
-    const email = (memberEmails[institution.id] ?? "").trim();
-    const role = memberRoles[institution.id] ?? "student";
-    if (!email) { setError("Enter the email address of an existing independent SAGE student or teacher account."); return; }
-    setMemberProvisioningFor(institution.id); setError(""); setNotice("");
+  async function addTeacherToClass(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedClassId || !selectedTeacherId || !assignmentSubject.trim()) return;
+    setSaving(true); setError(""); setNotice("");
     try {
-      const result = await provisionInstitutionMember(institution.id, email, role);
-      setMembersByInstitution((current) => ({ ...current, [institution.id]: [...(current[institution.id] ?? []), result.member] }));
-      setMemberEmails((current) => ({ ...current, [institution.id]: "" }));
-      setNotice(result.member.full_name + " has been linked to " + institution.name + " as a " + role + ".");
+      await assignTeacher(selectedClassId, selectedTeacherId, assignmentSubject);
+      const result = await getClassAssignments(selectedClassId);
+      setAssignments(result.assignments);
+      setSelectedTeacherId(""); setAssignmentSubject("");
+      setNotice("Teacher assigned to the selected class and subject.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add this institution member.");
-    } finally { setMemberProvisioningFor(null); }
+      setError(err instanceof Error ? err.message : "Could not assign teacher.");
+    } finally { setSaving(false); }
   }
 
   return (
-    <AppShell title="Institution Management">
+    <AppShell title="Academic Organisation">
       <main style={{ maxWidth: 1050, margin: "0 auto", padding: "12px 0 44px" }}>
         <header style={{ marginBottom: 22 }}>
-          <span style={{ color: "#6b4b8e", fontSize: 12, fontWeight: 800, letterSpacing: 1 }}>INSTITUTION ADMINISTRATION</span>
-          <h1 style={{ color: "#2b2035", fontSize: 29, margin: "7px 0" }}>Institutions</h1>
-          <p style={{ color: "#6b6472", margin: 0, lineHeight: 1.6 }}>
-            {role === "sage_superadmin" ? "Register and manage institutions across SAGE." : "View your institution's registration and active status."}
-          </p>
+          <span style={{ color: "#6b4b8e", fontSize: 12, fontWeight: 800, letterSpacing: 1 }}>INSTITUTION MANAGEMENT</span>
+          <h1 style={{ color: "#2b2035", fontSize: 29, margin: "7px 0" }}>Academic Organisation</h1>
+          <p style={{ color: "#6b6472", margin: 0, lineHeight: 1.6 }}>Manage academic sessions and organise classes within your institution.</p>
         </header>
         {notice && <p role="status" style={{ background: "#edf7f0", color: "#176b40", padding: 13, borderRadius: 10 }}>{notice}</p>}
         {error && <p role="alert" style={{ background: "#fff0f0", color: "#a23b3b", padding: 13, borderRadius: 10 }}>{error}</p>}
 
-        {role === "sage_superadmin" && (
-          <form onSubmit={submit} style={panel}>
-            <h2 style={heading}><Plus size={18} /> Register an institution</h2>
-            <div style={fields}>
-              <label style={field}>Institution name
-                <input required minLength={2} maxLength={200} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Riverside College" style={input} />
+        {role === "institution_admin" && (
+          <>
+            <form onSubmit={addSession} style={panel}>
+              <h2 style={heading}><CalendarDays size={19} /> Create academic session</h2>
+              <div style={fields}>
+                <label style={field}>Session name<input required minLength={2} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder="2026/2027" style={input} /></label>
+                <label style={field}>Start date<input required type="date" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} style={input} /></label>
+                <label style={field}>End date<input required type="date" min={startsOn || undefined} value={endsOn} onChange={(event) => setEndsOn(event.target.value)} style={input} /></label>
+              </div>
+              <label style={{ ...field, display: "flex", alignItems: "center", flexDirection: "row", marginBottom: 14 }}>
+                <input type="checkbox" checked={isCurrent} onChange={(event) => setIsCurrent(event.target.checked)} /> Set as current session
               </label>
-              <label style={field}>Institution type
-                <select value={type} onChange={(event) => setType(event.target.value)} style={input}>
-                  <option value="school">School</option>
-                  <option value="college">College</option>
-                  <option value="university">University</option>
-                  <option value="training_centre">Training centre</option>
-                  <option value="other">Other</option>
-                </select>
-              </label>
-              <label style={field}>Country
-                <input required minLength={2} maxLength={100} value={country} onChange={(event) => setCountry(event.target.value)} style={input} />
-              </label>
-            </div>
-            <button type="submit" disabled={saving} style={primary}>{saving ? "Registering…" : "Register institution"}</button>
-          </form>
+              <button type="submit" disabled={saving} style={primary}>{saving ? "Saving…" : "Create session"}</button>
+            </form>
+
+            <form onSubmit={addClass} style={{ ...panel, marginTop: 16 }}>
+              <h2 style={heading}><Plus size={19} /> Add a class</h2>
+              <div style={fields}>
+                <label style={field}>Academic session<select required value={sessionId} onChange={(event) => setSessionId(event.target.value)} style={input}><option value="">Select session</option>{sessions.map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_current ? " (Current)" : ""}</option>)}</select></label>
+                <label style={field}>Class name<input required value={className} onChange={(event) => setClassName(event.target.value)} placeholder="JSS 2 Gold" style={input} /></label>
+                <label style={field}>Grade / level<input required value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)} placeholder="JSS 2" style={input} /></label>
+                <label style={field}>Section (optional)<input value={section} onChange={(event) => setSection(event.target.value)} placeholder="Gold" style={input} /></label>
+                <label style={field}>Capacity (optional)<input type="number" min={1} value={capacity} onChange={(event) => setCapacity(event.target.value)} placeholder="40" style={input} /></label>
+              </div>
+              <button type="submit" disabled={saving || !sessionId} style={primary}>{saving ? "Saving…" : "Create class"}</button>
+            </form>
+          </>
         )}
 
-        <section style={{ ...panel, marginTop: 18 }}>
+        <section style={{ ...panel, marginTop: 16 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-            <h2 style={heading}><Building2 size={19} /> Registered institutions</h2>
+            <h2 style={heading}><School size={19} /> Classes</h2>
             <button type="button" onClick={() => void load()} style={secondary}><RefreshCw size={15} /> Refresh</button>
           </div>
-          {loading ? <p style={{ color: "#6b6472" }}>Loading institutions…</p> : items.length === 0 ? (
-            <p style={{ color: "#6b6472" }}>No institution records are available in your access scope.</p>
-          ) : items.map((item) => (
-            <article key={item.id} style={institutionRow}>
-              <div>
-                <strong style={{ color: "#30243b" }}>{item.name}</strong>
-                <p style={{ color: "#6b6472", margin: "4px 0", fontSize: 13 }}>{item.institution_type.replaceAll("_", " ")} · {item.country}</p>
-                <span style={{ color: item.is_active ? "#176b40" : "#a23b3b", fontSize: 12, fontWeight: 700 }}>{item.is_active ? "Active" : "Suspended"}</span>
+          {loading ? <p style={{ color: "#6b6472" }}>Loading classes…</p> : classes.length === 0 ? <p style={{ color: "#6b6472" }}>No classes have been created for your institution yet.</p> : classes.map((item) => (
+            <article key={item.id} style={classRow}>
+              <div><strong style={{ color: "#30243b" }}>{item.name}</strong><p style={{ color: "#6b6472", margin: "4px 0", fontSize: 13 }}>{item.grade_level}{item.section ? " · " + item.section : ""}</p></div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ color: "#6b6472", fontSize: 12 }}>{sessions.find((session) => session.id === item.academic_session_id)?.name ?? "Academic session"}</span>
+                {(role === "institution_admin" || role === "teacher") && <button type="button" onClick={() => setSelectedClassId(item.id)} style={selectedClassId === item.id ? primary : secondary}>{selectedClassId === item.id ? "Selected" : "Manage"}</button>}
               </div>
-              {role === "sage_superadmin" && (
-                <div style={{ display: "grid", gap: 10, minWidth: 260, maxWidth: 360 }}>
-                  <button type="button" onClick={() => void toggle(item)} style={secondary}>{item.is_active ? "Suspend" : "Reactivate"}</button>
-                  <div>
-                    <strong style={{ color: "#30243b", fontSize: 13 }}>Institution Admins</strong>
-                    {(adminsByInstitution[item.id] ?? []).length === 0 ? (
-                      <p style={{ color: "#6b6472", fontSize: 12, margin: "5px 0" }}>No administrators assigned yet.</p>
-                    ) : (adminsByInstitution[item.id] ?? []).map((admin) => (
-                      <p key={admin.id} style={{ color: "#4c4058", fontSize: 12, margin: "5px 0" }}>{admin.full_name} · {admin.email}</p>
-                    ))}
-                  </div>
-                  <form onSubmit={(event) => { event.preventDefault(); void provision(item); }} style={{ display: "flex", gap: 6 }}>
-                    <input
-                      required
-                      type="email"
-                      value={adminEmails[item.id] ?? ""}
-                      onChange={(event) => setAdminEmails((current) => ({ ...current, [item.id]: event.target.value }))}
-                      placeholder="Existing SAGE account email"
-                      style={{ ...input, minWidth: 0, padding: "9px 10px", fontSize: 12 }}
-                    />
-                    <button type="submit" disabled={provisioningFor === item.id || !item.is_active} style={primary}>
-                      {provisioningFor === item.id ? "Assigning…" : "Assign"}
-                    </button>
-                  </form>
-                  <div style={{ borderTop: "1px solid #eee9f2", paddingTop: 10 }}>
-                    <strong style={{ color: "#30243b", fontSize: 13 }}>Institution members</strong>
-                    {(membersByInstitution[item.id] ?? []).map((member) => (
-                      <p key={member.id} style={{ color: "#4c4058", fontSize: 12, margin: "5px 0" }}>
-                        {member.full_name} · {member.email} · {member.role}
-                      </p>
-                    ))}
-                    <form onSubmit={(event) => { event.preventDefault(); void provisionMember(item); }} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 105px auto", gap: 6, marginTop: 9 }}>
-                      <input required type="email" value={memberEmails[item.id] ?? ""}
-                        onChange={(event) => setMemberEmails((current) => ({ ...current, [item.id]: event.target.value }))}
-                        placeholder="Existing SAGE account email"
-                        style={{ ...input, minWidth: 0, padding: "9px 10px", fontSize: 12 }} />
-                      <select value={memberRoles[item.id] ?? "student"}
-                        onChange={(event) => setMemberRoles((current) => ({ ...current, [item.id]: event.target.value as "student" | "teacher" }))}
-                        style={{ ...input, padding: "9px 6px", fontSize: 12 }}>
-                        <option value="student">Student</option><option value="teacher">Teacher</option>
-                      </select>
-                      <button type="submit" disabled={memberProvisioningFor === item.id || !item.is_active} style={primary}>
-                        {memberProvisioningFor === item.id ? "Adding…" : "Add"}
-                      </button>
-                    </form>
-                    <p style={{ color: "#6b6472", fontSize: 11, margin: "6px 0 0" }}>
-                      Links an existing active, unassigned account. It does not create accounts or change their student/teacher role.
-                    </p>
-                  </div>
-                </div>
-              )}
             </article>
           ))}
         </section>
+
+        {(role === "institution_admin" || role === "teacher") && selectedClassId && (
+          <section style={{ ...panel, marginTop: 16 }}>
+            <h2 style={heading}>Class roster and teaching assignments</h2>
+            {role === "institution_admin" && (
+              <>
+                <form onSubmit={addStudentToClass} style={{ ...fields, alignItems: "end" }}>
+                  <label style={field}>Enrol an existing student
+                    <select required value={selectedStudentId} onChange={(event) => setSelectedStudentId(event.target.value)} style={input}>
+                      <option value="">Select student</option>
+                      {students.map((student) => <option key={student.id} value={student.id}>{student.full_name} · {student.email}</option>)}
+                    </select>
+                  </label>
+                  <button type="submit" disabled={saving || !selectedStudentId} style={primary}>Enrol student</button>
+                </form>
+                <form onSubmit={addTeacherToClass} style={{ ...fields, alignItems: "end" }}>
+                  <label style={field}>Assign teacher
+                    <select required value={selectedTeacherId} onChange={(event) => setSelectedTeacherId(event.target.value)} style={input}>
+                      <option value="">Select teacher</option>
+                      {teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.full_name} · {teacher.email}</option>)}
+                    </select>
+                  </label>
+                  <label style={field}>Subject
+                    <input required value={assignmentSubject} onChange={(event) => setAssignmentSubject(event.target.value)} placeholder="Mathematics" style={input} />
+                  </label>
+                  <button type="submit" disabled={saving || !selectedTeacherId || !assignmentSubject.trim()} style={primary}>Assign teacher</button>
+                </form>
+              </>
+            )}
+            <h3 style={{ color: "#30243b", fontSize: 15 }}>Enrolled students ({roster.length})</h3>
+            {roster.length === 0 ? <p style={{ color: "#6b6472", fontSize: 13 }}>No active student enrolments.</p> : roster.map((student) => (
+              <p key={student.enrolment_id} style={{ borderTop: "1px solid #eee9f2", padding: "9px 0", margin: 0, color: "#4c4058", fontSize: 13 }}>{student.full_name} · {student.email}</p>
+            ))}
+            <h3 style={{ color: "#30243b", fontSize: 15, marginTop: 18 }}>Assigned teachers</h3>
+            {assignments.length === 0 ? <p style={{ color: "#6b6472", fontSize: 13 }}>No active teaching assignments.</p> : assignments.map((assignment) => (
+              <p key={assignment.id} style={{ borderTop: "1px solid #eee9f2", padding: "9px 0", margin: 0, color: "#4c4058", fontSize: 13 }}>{assignment.teacher_name} · {assignment.subject}</p>
+            ))}
+          </section>
+        )}
       </main>
     </AppShell>
   );
@@ -256,4 +267,4 @@ const field: React.CSSProperties = { display: "grid", gap: 6, color: "#4c4058", 
 const input: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "11px 12px", border: "1px solid #ded6e7", borderRadius: 9, font: "inherit", background: "#fff" };
 const primary: React.CSSProperties = { border: 0, borderRadius: 9, padding: "11px 15px", background: "#4b267d", color: "#fff", fontWeight: 700, cursor: "pointer" };
 const secondary: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 7, border: "1px solid #d8cde3", borderRadius: 9, padding: "9px 12px", background: "#fff", color: "#4b267d", fontWeight: 700, cursor: "pointer" };
-const institutionRow: React.CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, borderTop: "1px solid #eee9f2", padding: "14px 0" };
+const classRow: React.CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, borderTop: "1px solid #eee9f2", padding: "14px 0" };
