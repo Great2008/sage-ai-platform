@@ -1,0 +1,38 @@
+import {
+  Building2, ClipboardCheck, FilePenLine, LayoutDashboard, School, Settings, ShieldCheck, Users,
+  type LucideIcon,
+} from "lucide-react";
+
+export type NavItem = { href: string; label: string; hint: string; Icon: LucideIcon };
+
+const HOME: NavItem = { href: "/", label: "Home", hint: "Your overview", Icon: LayoutDashboard };
+const STUDENTS: NavItem = { href: "/admin/students", label: "Students", hint: "List, requests and school code", Icon: Users };
+const CLASSES: NavItem = { href: "/admin/academic", label: "Classes", hint: "Sessions, classes and teachers", Icon: School };
+const STUDIO: NavItem = { href: "/teacher/content", label: "Content Studio", hint: "Write and submit lessons", Icon: FilePenLine };
+const LESSON_REVIEW: NavItem = { href: "/admin/lesson-review", label: "Lesson Review", hint: "Approve lessons", Icon: ClipboardCheck };
+const INSTITUTION: NavItem = { href: "/admin/institutions", label: "My school", hint: "Registration and status", Icon: Building2 };
+const INSTITUTIONS: NavItem = { href: "/admin/institutions", label: "Institutions", hint: "All registered schools", Icon: Building2 };
+const ACADEMIC_REVIEW: NavItem = { href: "/admin/academic-review", label: "Assessment Review", hint: "Check assessment evidence", Icon: ShieldCheck };
+const SETTINGS: NavItem = { href: "/settings", label: "Settings", hint: "Your account", Icon: Settings };
+
+export function navFor(role: string | null): NavItem[] {
+  switch (role) {
+    case "institution_admin": return [HOME, STUDENTS, CLASSES, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
+    case "teacher": return [HOME, STUDIO, SETTINGS];
+    case "sage_superadmin": return [HOME, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
+    default: return [HOME, SETTINGS];
+  }
+}
+
+export function isStaff(role: string | null): boolean {
+  return role === "institution_admin" || role === "teacher" || role === "sage_superadmin";
+}
+
+export function roleLabel(role: string | null): string {
+  switch (role) {
+    case "institution_admin": return "School admin";
+    case "teacher": return "Teacher";
+    case "sage_superadmin": return "SAGE admin";
+    default: return "Account";
+  }
+}
