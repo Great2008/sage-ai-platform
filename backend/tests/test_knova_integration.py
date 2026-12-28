@@ -3,7 +3,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from app.api.v1.endpoints.integration import LinkRequest, signature_for, signature_is_valid
+from app.api.v1.endpoints.integration import ClassesRequest, LinkRequest, signature_for, signature_is_valid
 
 SECRET = "x" * 40
 BODY = b'{"link_ref":"7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11"}'
@@ -58,6 +58,11 @@ class KnovaIntegrationRequestTests(unittest.TestCase):
         request.pop("class_id")
         with self.assertRaises(ValidationError):
             LinkRequest(school_code="TESTJN23", **request)
+
+    def test_class_lookup_requires_a_valid_school_code(self):
+        self.assertEqual(ClassesRequest(school_code="TESTJN23").school_code, "TESTJN23")
+        with self.assertRaises(ValidationError):
+            ClassesRequest(school_code="TESTJN20")
 
 
 if __name__ == "__main__":
