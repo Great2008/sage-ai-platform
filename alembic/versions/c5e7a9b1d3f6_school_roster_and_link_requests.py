@@ -31,8 +31,8 @@ def upgrade() -> None:
     op.execute("""
         DROP FUNCTION IF EXISTS public.sage_integration_redeem_link(text, uuid, text, boolean, text);
         DROP FUNCTION IF EXISTS public.sage_integration_revoke_link(uuid);
-        DROP TABLE IF EXISTS public.knova_student_links;
-        DROP TABLE IF EXISTS public.school_join_codes;
+        -- Keep legacy tables in place during the transition. Existing school join codes
+        -- and active KNOVA links must remain available until all clients have migrated.
     """)
 
     op.execute("""
@@ -202,6 +202,14 @@ def upgrade() -> None:
             LEFT JOIN public.school_students s ON s.id = r.school_student_id
             LEFT JOIN public.institution_classes c ON c.id = s.class_id
             WHERE r.link_ref = p_link_ref
+            UNION ALL
+            SELECT i.name::text, CASE WHEN l.status = 'active' THEN c.name::text END, l.status
+            FROM public.knova_student_links l
+            JOIN public.institutions i ON i.id = l.institution_id
+            JOIN public.institution_classes c ON c.id = l.class_id
+            WHERE l.link_ref = p_link_ref
+              AND NOT EXISTS (SELECT 1 FROM public.knova_link_requests r WHERE r.link_ref = p_link_ref)
+            LIMIT 1
         $sage$;
 
         CREATE FUNCTION public.sage_integration_request_link(
@@ -229,13 +237,15 @@ def upgrade() -> None:
         CREATE FUNCTION public.sage_integration_revoke_link(p_link_ref uuid) RETURNS boolean
         LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
         BEGIN
-            PERFORM 1 FROM public.knova_link_requests WHERE link_ref = p_link_ref;
-            IF NOT FOUND THEN
-                RETURN false;
-            END IF;
             UPDATE public.knova_link_requests SET status = 'revoked', revoked_at = now()
             WHERE link_ref = p_link_ref AND status IN ('pending_school', 'active');
-            RETURN true;
+            IF FOUND THEN
+                RETURN true;
+            END IF;
+            -- Compatibility path for links created by the previous class-code flow.
+            UPDATE public.knova_student_links SET status = 'revoked', revoked_at = now()
+            WHERE link_ref = p_link_ref AND status <> 'revoked';
+            RETURN FOUND;
         END
         $sage$;
 
@@ -260,8 +270,8 @@ def downgrade() -> None:
         DROP FUNCTION IF EXISTS public.sage_integration_link_status(uuid);
         DROP FUNCTION IF EXISTS public.sage_rotate_school_code();
         DROP FUNCTION IF EXISTS public.sage_my_school_code();
-        DROP TABLE IF EXISTS public.knova_link_requests;
-        DROP TABLE IF EXISTS public.school_students;
+        -- Legacy linking tables are deliberately retained; this downgrade must not
+        -- erase student link history or school join codes.
         ALTER TABLE public.institutions DROP CONSTRAINT IF EXISTS institutions_school_code_format;
         ALTER TABLE public.institutions DROP COLUMN IF EXISTS school_code;
         DROP FUNCTION IF EXISTS public.sage_generate_school_code();
