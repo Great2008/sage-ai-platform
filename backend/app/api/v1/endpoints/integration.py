@@ -22,7 +22,8 @@ class LinkRequest(BaseModel):
     school_code: str = Field(pattern=r"^[A-HJ-NP-Z2-9]{8}$")
     link_ref: UUID
     display_name: str = Field(min_length=1, max_length=120)
-    class_id: UUID
+    class_id: UUID | None = None
+    admission_number: str | None = Field(default=None, min_length=1, max_length=40)
     terms_version: str = Field(min_length=1, max_length=20)
 
 
@@ -76,11 +77,13 @@ def as_link(row) -> dict:
 @router.post("/links/request")
 def request_link(body: bytes = Depends(signed("links.request")), db: Session = Depends(get_db)):
     data = parse(LinkRequest, body)
+    if data.class_id is None and data.admission_number is None:
+        raise HTTPException(422, "Choose a class or provide the legacy student reference")
     try:
         row = db.execute(
-            text("SELECT * FROM public.sage_v2_integration_request_link(:code, :ref, :name, :class_id, :terms)"),
+            text("SELECT * FROM public.sage_v2_integration_request_link(:code, :ref, :name, :class_id, :admission, :terms)"),
             {"code": data.school_code, "ref": data.link_ref, "name": data.display_name,
-             "class_id": data.class_id, "terms": data.terms_version},
+             "class_id": data.class_id, "admission": data.admission_number, "terms": data.terms_version},
         ).mappings().first()
         db.commit()
     except DBAPIError as error:
