@@ -252,11 +252,14 @@ async def before_user_created(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(503, "Could not verify account status. Try again shortly")
 
     if knova_active:
-        return {
-            "error": {
-                "http_code": 409,
-                "message": "An active account with this email already exists in SAGE or KNOVA. Sign in to your existing account instead.",
-            }
-        }
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": {
+                    "http_code": 409,
+                    "message": "An active account with this email already exists in SAGE or KNOVA. Sign in to your existing account instead.",
+                }
+            },
+        )
 
     return {}
