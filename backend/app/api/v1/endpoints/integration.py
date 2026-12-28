@@ -176,7 +176,14 @@ def verify_before_user_created_hook(
 async def before_user_created(request: Request, db: Session = Depends(get_db)):
     """Supabase Auth hook: reject email signups already active in either platform."""
     raw_body = await request.body()
-    hook_secret = os.environ.get("BEFORE_USER_CREATED_HOOK_SECRET", "")
+    platform = request.query_params.get("platform", "").strip().lower()
+    hook_secrets = {
+        "sage": os.environ.get("SAGE_BEFORE_USER_CREATED_HOOK_SECRET", ""),
+        "knova": os.environ.get("KNOVA_BEFORE_USER_CREATED_HOOK_SECRET", ""),
+    }
+    hook_secret = hook_secrets.get(platform, "")
+    if not hook_secret:
+        raise HTTPException(503, "Signup verification is not configured")
     if not verify_before_user_created_hook(
         hook_secret,
         request.headers.get("webhook-id", ""),
