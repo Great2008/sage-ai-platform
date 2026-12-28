@@ -222,26 +222,56 @@ def upgrade() -> None:
         LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
         DECLARE
             v_institution uuid;
+            v_requested_class uuid;
+            v_legacy_code public.school_join_codes%ROWTYPE;
+            v_rows integer;
         BEGIN
-            SELECT i.id INTO v_institution FROM public.institutions i
-            WHERE i.school_code = upper(btrim(p_school_code)) AND i.is_active;
-            IF NOT FOUND THEN
-                RAISE EXCEPTION 'invalid_code' USING ERRCODE = 'P0002';
-            END IF;
-            IF p_class_id IS NOT NULL AND NOT EXISTS (
-                SELECT 1 FROM public.institution_classes c
-                WHERE c.id = p_class_id AND c.institution_id = v_institution AND c.is_active = true
-            ) THEN
-                RAISE EXCEPTION 'invalid_class' USING ERRCODE = '22023';
-            END IF;
-            IF p_class_id IS NULL AND nullif(btrim(p_admission_number), '') IS NULL THEN
-                RAISE EXCEPTION 'missing_student_reference' USING ERRCODE = '22023';
+            IF p_class_id IS NOT NULL THEN
+                SELECT i.id INTO v_institution FROM public.institutions i
+                WHERE i.school_code = upper(btrim(p_school_code)) AND i.is_active;
+                IF NOT FOUND THEN
+                    RAISE EXCEPTION 'invalid_code' USING ERRCODE = 'P0002';
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM public.institution_classes c
+                    WHERE c.id = p_class_id AND c.institution_id = v_institution AND c.is_active = true
+                ) THEN
+                    RAISE EXCEPTION 'invalid_class' USING ERRCODE = '22023';
+                END IF;
+                v_requested_class := p_class_id;
+            ELSE
+                -- Older KNOVA builds use a class-specific join code plus an admission number.
+                -- Keep that flow working while newer builds use the school-wide code and class picker.
+                SELECT jc.* INTO v_legacy_code
+                FROM public.school_join_codes jc
+                JOIN public.institutions i ON i.id = jc.institution_id AND i.is_active
+                JOIN public.institution_classes c ON c.id = jc.class_id AND c.is_active
+                WHERE jc.code = upper(btrim(p_school_code))
+                  AND jc.is_active AND jc.expires_at > now() AND jc.uses < jc.max_uses
+                FOR UPDATE OF jc;
+                IF FOUND THEN
+                    v_institution := v_legacy_code.institution_id;
+                    v_requested_class := v_legacy_code.class_id;
+                ELSE
+                    SELECT i.id INTO v_institution FROM public.institutions i
+                    WHERE i.school_code = upper(btrim(p_school_code)) AND i.is_active;
+                    IF NOT FOUND THEN
+                        RAISE EXCEPTION 'invalid_code' USING ERRCODE = 'P0002';
+                    END IF;
+                    IF nullif(btrim(p_admission_number), '') IS NULL THEN
+                        RAISE EXCEPTION 'missing_student_reference' USING ERRCODE = '22023';
+                    END IF;
+                END IF;
             END IF;
             INSERT INTO public.knova_link_requests
                 (link_ref, institution_id, requested_class_id, claimed_admission_number, display_name, status, terms_version)
-            VALUES (p_link_ref, v_institution, p_class_id, nullif(left(btrim(p_admission_number), 40), ''), left(btrim(p_display_name), 120),
-                    'pending_school', p_terms_version)
+            VALUES (p_link_ref, v_institution, v_requested_class, nullif(left(btrim(p_admission_number), 40), ''),
+                    left(btrim(p_display_name), 120), 'pending_school', p_terms_version)
             ON CONFLICT (link_ref) DO NOTHING;
+            GET DIAGNOSTICS v_rows = ROW_COUNT;
+            IF v_rows = 1 AND v_legacy_code.code IS NOT NULL THEN
+                UPDATE public.school_join_codes SET uses = uses + 1 WHERE code = v_legacy_code.code;
+            END IF;
             RETURN QUERY SELECT * FROM public.sage_v2_integration_link_status(p_link_ref);
         END
         $sage$;
