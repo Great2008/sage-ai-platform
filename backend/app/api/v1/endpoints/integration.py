@@ -232,16 +232,16 @@ async def before_user_created(request: Request, db: Session = Depends(get_db)):
     signature = signature_for(integration_secret, timestamp, "email.active", check_body)
 
     try:
-        response = httpx.post(
-            f"{knova_url}/api/integration/email/active",
-            content=check_body,
-            headers={
-                "Content-Type": "application/json",
-                "X-Timestamp": timestamp,
-                "X-Signature": signature,
-            },
-            timeout=5.0,
-        )
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.post(
+                f"{knova_url}/api/integration/email/active",
+                content=check_body,
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Timestamp": timestamp,
+                    "X-Signature": signature,
+                },
+            )
         response.raise_for_status()
         knova_active = bool(response.json().get("active"))
     except (httpx.HTTPError, ValueError):
