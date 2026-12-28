@@ -73,7 +73,7 @@ def request_link(body: bytes = Depends(signed("links.request")), db: Session = D
     data = parse(LinkRequest, body)
     try:
         row = db.execute(
-            text("SELECT * FROM public.sage_integration_request_link(:code, :ref, :name, :admission, :terms)"),
+            text("SELECT * FROM public.sage_v2_integration_request_link(:code, :ref, :name, :admission, :terms)"),
             {"code": data.school_code, "ref": data.link_ref, "name": data.display_name,
              "admission": data.admission_number, "terms": data.terms_version},
         ).mappings().first()
@@ -89,7 +89,7 @@ def request_link(body: bytes = Depends(signed("links.request")), db: Session = D
 @router.post("/links/status")
 def link_status(body: bytes = Depends(signed("links.status")), db: Session = Depends(get_db)):
     data = parse(LinkRef, body)
-    row = db.execute(text("SELECT * FROM public.sage_integration_link_status(:ref)"), {"ref": data.link_ref}).mappings().first()
+    row = db.execute(text("SELECT * FROM public.sage_v2_integration_link_status(:ref)"), {"ref": data.link_ref}).mappings().first()
     if row is None:
         raise HTTPException(404, "Link not found")
     return as_link(row)
@@ -98,7 +98,7 @@ def link_status(body: bytes = Depends(signed("links.status")), db: Session = Dep
 @router.post("/links/revoke")
 def revoke(body: bytes = Depends(signed("links.revoke")), db: Session = Depends(get_db)):
     data = parse(LinkRef, body)
-    found = db.execute(text("SELECT public.sage_integration_revoke_link(:ref)"), {"ref": data.link_ref}).scalar()
+    found = db.execute(text("SELECT public.sage_v2_integration_revoke_link(:ref)"), {"ref": data.link_ref}).scalar()
     db.commit()
     if not found:
         raise HTTPException(404, "Link not found")
