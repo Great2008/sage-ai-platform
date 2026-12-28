@@ -51,10 +51,11 @@ class BulkIn(BaseModel):
 
 
 class ApproveIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     school_student_id: UUID | None = None
     create_student: bool = False
     class_id: UUID | None = None
+    admission_number: str | None = Field(default=None, min_length=1, max_length=40)
 
 
 def _admin(db: Session):
@@ -225,15 +226,19 @@ def list_link_requests(
     _admin(db)
     rows = db.execute(
         text(
-            "SELECT r.link_ref, r.display_name, r.claimed_admission_number, r.status, r.requested_at, r.decided_at, "
+            "SELECT r.link_ref, r.display_name, r.claimed_admission_number, r.requested_class_id, rc.name AS requested_class, "
+            "r.status, r.requested_at, r.decided_at, "
             "s.id AS student_id, s.full_name AS student_name, sc.name AS student_class, "
             "m.id AS suggested_id, m.full_name AS suggested_name, mc.name AS suggested_class, "
             "EXISTS (SELECT 1 FROM knova_link_requests x WHERE x.school_student_id = m.id AND x.status = 'active') AS suggested_taken "
             "FROM knova_link_requests r "
             "LEFT JOIN school_students s ON s.id = r.school_student_id "
             "LEFT JOIN institution_classes sc ON sc.id = s.class_id "
-            "LEFT JOIN school_students m ON m.institution_id = r.institution_id AND m.status = 'active' "
-            "AND lower(m.admission_number) = lower(r.claimed_admission_number) "
+            "LEFT JOIN institution_classes rc ON rc.id = r.requested_class_id "
+            "LEFT JOIN LATERAL (SELECT candidate.id, candidate.full_name, candidate.class_id "
+            "  FROM school_students candidate WHERE candidate.institution_id = r.institution_id "
+            "    AND candidate.status = 'active' AND lower(candidate.full_name) = lower(r.display_name) "
+            "  ORDER BY (candidate.class_id = r.requested_class_id) DESC, candidate.created_at DESC LIMIT 1) m ON true "
             "LEFT JOIN institution_classes mc ON mc.id = m.class_id "
             "WHERE r.status = :status ORDER BY r.requested_at DESC LIMIT 100"
         ),
@@ -248,27 +253,37 @@ def approve_link_request(link_ref: UUID, request: ApproveIn, db: Session = Depen
     if (request.school_student_id is None) == (not request.create_student):
         raise HTTPException(status_code=422, detail="Choose an existing student, or create a new one.")
     pending = db.execute(
-        text("SELECT display_name, claimed_admission_number FROM knova_link_requests WHERE link_ref = :ref AND status = 'pending_school'"),
+        text("SELECT display_name, claimed_admission_number, requested_class_id FROM knova_link_requests WHERE link_ref = :ref AND status = 'pending_school'"),
         {"ref": link_ref},
     ).mappings().first()
     if pending is None:
         raise HTTPException(status_code=404, detail="Request not found or already decided.")
     try:
+        target_class_id = request.class_id or pending["requested_class_id"]
+        if target_class_id is None:
+            raise HTTPException(status_code=422, detail="Choose a class for this student.")
+        _class_for(db, actor, target_class_id)
         if request.create_student:
-            if request.class_id:
-                _class_for(db, actor, request.class_id)
+            admission_number = request.admission_number or pending["claimed_admission_number"]
+            if not admission_number:
+                raise HTTPException(status_code=422, detail="Enter the student's admission number in the school registry.")
             student_id = db.execute(
                 text("INSERT INTO school_students (institution_id, admission_number, full_name, class_id) "
                      "VALUES (:institution, :admission, :name, :class_id) RETURNING id"),
-                {"institution": actor.institution_id, "admission": pending["claimed_admission_number"],
-                 "name": pending["display_name"], "class_id": request.class_id},
+                {"institution": actor.institution_id, "admission": admission_number,
+                 "name": pending["display_name"], "class_id": target_class_id},
             ).scalar_one()
         else:
             student_id = db.execute(
-                text("SELECT id FROM school_students WHERE id = :id AND status = 'active'"), {"id": request.school_student_id}
+                text("SELECT id FROM school_students WHERE id = :id AND institution_id = :institution AND status = 'active'"),
+                {"id": request.school_student_id, "institution": actor.institution_id},
             ).scalar()
             if student_id is None:
                 raise HTTPException(status_code=404, detail="Student not found.")
+            db.execute(
+                text("UPDATE school_students SET class_id = :class_id, updated_at = now() WHERE id = :id"),
+                {"class_id": target_class_id, "id": student_id},
+            )
         done = db.execute(
             text("UPDATE knova_link_requests SET status = 'active', school_student_id = :student, decided_at = now(), "
                  "decided_by_user_id = :actor WHERE link_ref = :ref AND status = 'pending_school' RETURNING link_ref"),
