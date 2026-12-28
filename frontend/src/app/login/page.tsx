@@ -22,6 +22,27 @@ export default function LoginPage() {
     return () => { active = false; };
   }, [router]);
 
+  async function forgotPassword() {
+    setError("");
+    setMessage("");
+    if (!email.trim()) {
+      setError("Enter your email address first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error: resetError } = await getSupabaseBrowserClient().auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (resetError) throw resetError;
+      setMessage("If an account exists for that email, a password reset link has been sent.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send a reset email. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -71,6 +92,11 @@ export default function LoginPage() {
           {message && <p role="status" style={{ color: "#16834b", fontSize: 13, margin: 0 }}>{message}</p>}
           <button disabled={busy} type="submit" style={{ marginTop: 5, background: "#4b267d", color: "#fff", border: 0, borderRadius: 12, padding: 15, fontWeight: 800, opacity: busy ? .7 : 1 }}>{busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}</button>
         </form>
+        {mode === "signin" && (
+          <p style={{ textAlign: "right", margin: "12px 0 0" }}>
+            <button type="button" disabled={busy} onClick={forgotPassword} style={{ color: "#4b267d", border: 0, background: "none", fontWeight: 700, fontSize: 13 }}>Forgot password?</button>
+          </p>
+        )}
         <p style={{ color: "#777184", fontSize: 14, textAlign: "center", margin: "22px 0 0" }}>
           {mode === "signin" ? "New to SAGE?" : "Already have an account?"}{" "}
           <button type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(""); setMessage(""); }} style={{ color: "#4b267d", border: 0, background: "none", fontWeight: 800 }}>{mode === "signin" ? "Create an account" : "Sign in"}</button>
