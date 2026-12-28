@@ -282,8 +282,10 @@ class KnovaIdentityPayload(BaseModel):
     full_name: str = Field(default="", max_length=200)
 
 
-class KnovaMigrationPayload(KnovaIdentityPayload):
+class KnovaMigrationPayload(BaseModel):
     knova_user_id: UUID
+    email: str = Field(min_length=3, max_length=254)
+    full_name: str = Field(default="", max_length=200)
     knova_role: str = Field(pattern=r"^(student|guardian)$")
 
 
@@ -307,8 +309,10 @@ def _ensure_sage_student_profile(db: Session, auth_user_id: UUID, email: str, fu
     existing = db.query(User).filter(User.auth_user_id == auth_user_id).one_or_none()
     if existing:
         return
-    email_owner = db.query(User).filter(User.email.ilike(email)).one_or_none()
-    if email_owner and email_owner.auth_user_id != auth_user_id:
+    email_owners = db.query(User).filter(User.email.ilike(email)).limit(2).all()
+    if len(email_owners) > 1:
+        raise HTTPException(409, "More than one SAGE profile matches this email and needs account review")
+    if email_owners and email_owners[0].auth_user_id != auth_user_id:
         raise HTTPException(409, "A SAGE profile already owns this email and needs account review")
     db.add(User(
         auth_user_id=auth_user_id,
