@@ -18,6 +18,11 @@ class SchoolRosterMigrationSafetyTests(unittest.TestCase):
         self.assertNotIn("DROP FUNCTION IF EXISTS public.sage_integration_redeem_link", source)
         self.assertNotIn("DROP FUNCTION IF EXISTS public.sage_integration_revoke_link", source)
 
+    def test_legacy_class_code_join_path_is_preserved(self):
+        source = MIGRATION.read_text(encoding="utf-8")
+        self.assertIn("FROM public.school_join_codes jc", source)
+        self.assertIn("uses = uses + 1", source)
+
     def test_new_integration_uses_versioned_functions(self):
         migration = MIGRATION.read_text(encoding="utf-8")
         integration = INTEGRATION.read_text(encoding="utf-8")
