@@ -305,6 +305,31 @@ def _supabase_admin_headers(secret_key: str) -> dict:
     }
 
 
+async def _verify_central_sage_user(auth_user_id: UUID, email: str) -> None:
+    supabase_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
+    secret_key = os.environ.get("SUPABASE_SECRET_KEY", "")
+    if not supabase_url or not secret_key:
+        raise HTTPException(503, "Central identity verification is not configured")
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(
+                f"{supabase_url}/auth/v1/admin/users/{auth_user_id}",
+                headers=_supabase_admin_headers(secret_key),
+            )
+        if response.status_code != 200:
+            raise HTTPException(401, "The central SAGE account could not be verified")
+        payload = response.json()
+        user = payload.get("user", payload)
+        if (
+            str(user.get("id")) != str(auth_user_id)
+            or (user.get("email") or "").strip().casefold() != email
+            or user.get("email_confirmed_at") is None
+        ):
+            raise HTTPException(403, "Verify the central SAGE email before linking this account")
+    except httpx.HTTPError:
+        raise HTTPException(503, "Could not verify the central SAGE account. Please try again")
+
+
 def _ensure_sage_student_profile(db: Session, auth_user_id: UUID, email: str, full_name: str) -> None:
     existing = db.query(User).filter(User.auth_user_id == auth_user_id).one_or_none()
     if existing:
@@ -334,6 +359,7 @@ async def provision_knova_user(request: Request, db: Session = Depends(get_db)):
     email = data.email.strip().casefold()
     if "@" not in email:
         raise HTTPException(422, "Invalid email address")
+    await _verify_central_sage_user(data.central_user_id, email)
     _ensure_sage_student_profile(db, data.central_user_id, email, data.full_name)
     return {"ok": True}
 
