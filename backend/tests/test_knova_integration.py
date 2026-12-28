@@ -53,7 +53,14 @@ class KnovaIntegrationRequestTests(unittest.TestCase):
                 with self.assertRaises(ValidationError):
                     LinkRequest(school_code=bad, **REQUEST)
 
-    def test_class_id_is_required(self):
+    def test_new_class_selection_and_legacy_admission_are_supported(self):
+        self.assertIsNotNone(LinkRequest(school_code="TESTJN23", **REQUEST).class_id)
+        legacy = dict(REQUEST)
+        legacy.pop("class_id")
+        legacy["admission_number"] = "RC/2024/001"
+        self.assertEqual(LinkRequest(school_code="TESTJN23", **legacy).admission_number, "RC/2024/001")
+
+    def test_link_request_requires_a_class_or_legacy_admission(self):
         request = dict(REQUEST)
         request.pop("class_id")
         with self.assertRaises(ValidationError):
