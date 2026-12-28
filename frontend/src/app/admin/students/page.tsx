@@ -201,129 +201,120 @@ export default function StudentsPage() {
 
   return (
     <AppShell title="Students">
-      <main style={{ maxWidth: 1050, margin: "0 auto", padding: "12px 0 44px" }}>
+      <div className="sg-page">
         <header style={{ marginBottom: 22 }}>
-          <span style={{ color: "#6b4b8e", fontSize: 13, fontWeight: 800, letterSpacing: 1 }}>INSTITUTION MANAGEMENT</span>
-          <h1 style={{ color: "#2b2035", fontSize: 29, margin: "7px 0" }}>Students</h1>
-          <p style={muted}>Your school&apos;s own student list, and the requests from students who want to link their KNOVA account.</p>
+          <p className="sg-eyebrow">INSTITUTION MANAGEMENT</p>
+          <h1 className="sg-h1">Students</h1>
+          <p className="sg-muted">Your school&apos;s own student list, and the requests from students who want to link their KNOVA account.</p>
         </header>
-        {role !== null && role !== "institution_admin" && <p style={muted}>Only institution administrators can manage students.</p>}
-        {notice && <p role="status" style={{ background: "#edf7f0", color: "#176b40", padding: 13, borderRadius: 10 }}>{notice}</p>}
-        {error && <p role="alert" style={{ background: "#fff0f0", color: "#a23b3b", padding: 13, borderRadius: 10 }}>{error}</p>}
+        {role !== null && role !== "institution_admin" && <p className="sg-muted">Only institution administrators can manage students.</p>}
+        {notice && <p role="status" className="sg-notice sg-notice-ok">{notice}</p>}
+        {error && <p role="alert" className="sg-notice sg-notice-err">{error}</p>}
 
         {role === "institution_admin" && (
           <>
-            <section style={panel}>
-              <h2 style={heading}><KeyRound size={19} /> Your school code</h2>
-              <p style={muted}>Students enter this code in KNOVA, under My school. Each request waits here for your approval.</p>
+            <section className="sg-card">
+              <h2 className="sg-h2"><KeyRound size={19} /> Your school code</h2>
+              <p className="sg-muted">Students enter this code in KNOVA, under My school. Each request waits here for your approval.</p>
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
-                <strong style={{ fontSize: 30, letterSpacing: 5, color: "#30243b" }}>{schoolCode || "········"}</strong>
-                <button type="button" onClick={copyCode} style={secondary}><Copy size={15} /> Copy</button>
-                <button type="button" disabled={busy} onClick={rotate} style={secondary}><RefreshCw size={15} /> New code</button>
+                <strong className="sg-code">{schoolCode || "········"}</strong>
+                <button type="button" onClick={copyCode} className="sg-btn sg-btn-ghost"><Copy size={15} /> Copy</button>
+                <button type="button" disabled={busy} onClick={rotate} className="sg-btn sg-btn-ghost"><RefreshCw size={15} /> New code</button>
               </div>
             </section>
 
-            <section style={panel}>
-              <h2 style={heading}>Requests to link ({requests.length})</h2>
-              {requests.length === 0 && <p style={muted}>No requests waiting.</p>}
+            <section className="sg-card">
+              <h2 className="sg-h2">Requests to link ({requests.length})</h2>
+              {requests.length === 0 && <p className="sg-muted">No requests waiting.</p>}
               {requests.map((request) => (
-                <div key={request.link_ref} style={row}>
+                <div key={request.link_ref} className="sg-row">
                   <div style={{ flex: "1 1 280px" }}>
                     <strong style={{ fontSize: 17 }}>{request.display_name}</strong>
-                    <div style={muted}>Admission number given: {request.claimed_admission_number} · {new Date(request.requested_at).toLocaleDateString()}</div>
-                    {request.suggested_id && !request.suggested_taken && <div style={{ ...muted, color: "#176b40" }}>Matches {request.suggested_name}{request.suggested_class ? `, ${request.suggested_class}` : ""}</div>}
-                    {request.suggested_taken && <div style={{ ...muted, color: "#a23b3b" }}>{request.suggested_name} is already linked to another KNOVA account.</div>}
-                    {!request.suggested_id && <div style={muted}>No student on your list has that admission number.</div>}
+                    <div className="sg-muted">Admission number given: {request.claimed_admission_number} · {new Date(request.requested_at).toLocaleDateString()}</div>
+                    {request.suggested_id && !request.suggested_taken && <div className="sg-muted" style={{ color: "#176b40" }}>Matches {request.suggested_name}{request.suggested_class ? `, ${request.suggested_class}` : ""}</div>}
+                    {request.suggested_taken && <div className="sg-muted" style={{ color: "#a23b3b" }}>{request.suggested_name} is already linked to another KNOVA account.</div>}
+                    {!request.suggested_id && <div className="sg-muted">No student on your list has that admission number.</div>}
                   </div>
                   <div style={{ display: "grid", gap: 8, flex: "1 1 280px" }}>
-                    <select aria-label="Match to a student" value={picked[request.link_ref] ?? ""} onChange={(e) => setPicked({ ...picked, [request.link_ref]: e.target.value })} style={input}>
+                    <select aria-label="Match to a student" value={picked[request.link_ref] ?? ""} onChange={(e) => setPicked({ ...picked, [request.link_ref]: e.target.value })} className="sg-input">
                       <option value="">Match to a student…</option>
                       {allStudents.map((student) => <option key={student.id} value={student.id}>{student.full_name} · {student.admission_number}{student.class_name ? ` · ${student.class_name}` : ""}</option>)}
                     </select>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <button type="button" disabled={busy || !picked[request.link_ref]} onClick={() => decide(request, "approve")} style={primary}>Approve</button>
-                      <button type="button" disabled={busy} onClick={() => decide(request, "reject")} style={secondary}>Reject</button>
+                      <button type="button" disabled={busy || !picked[request.link_ref]} onClick={() => decide(request, "approve")} className="sg-btn">Approve</button>
+                      <button type="button" disabled={busy} onClick={() => decide(request, "reject")} className="sg-btn sg-btn-ghost">Reject</button>
                     </div>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <select aria-label="Class for a new student" value={newClass[request.link_ref] ?? ""} onChange={(e) => setNewClass({ ...newClass, [request.link_ref]: e.target.value })} style={{ ...input, flex: 1, minWidth: 130 }}>
+                      <select aria-label="Class for a new student" value={newClass[request.link_ref] ?? ""} onChange={(e) => setNewClass({ ...newClass, [request.link_ref]: e.target.value })} className="sg-input" style={{ flex: 1, minWidth: 130 }}>
                         <option value="">Class (optional)</option>
                         {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                       </select>
-                      <button type="button" disabled={busy} onClick={() => decide(request, "new")} style={secondary}>Add as new student</button>
+                      <button type="button" disabled={busy} onClick={() => decide(request, "new")} className="sg-btn sg-btn-ghost">Add as new student</button>
                     </div>
                   </div>
                 </div>
               ))}
             </section>
 
-            <form onSubmit={addStudent} style={panel}>
-              <h2 style={heading}><UserPlus size={19} /> Add a student</h2>
+            <form onSubmit={addStudent} className="sg-card">
+              <h2 className="sg-h2"><UserPlus size={19} /> Add a student</h2>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
-                <label style={field}>Admission number<input required maxLength={40} value={admission} onChange={(e) => setAdmission(e.target.value)} style={input} /></label>
-                <label style={field}>Full name<input required maxLength={120} value={fullName} onChange={(e) => setFullName(e.target.value)} style={input} /></label>
-                <label style={field}>Class
-                  <select value={classId} onChange={(e) => setClassId(e.target.value)} style={input}>
+                <label className="sg-field">Admission number<input required maxLength={40} value={admission} onChange={(e) => setAdmission(e.target.value)} className="sg-input" /></label>
+                <label className="sg-field">Full name<input required maxLength={120} value={fullName} onChange={(e) => setFullName(e.target.value)} className="sg-input" /></label>
+                <label className="sg-field">Class
+                  <select value={classId} onChange={(e) => setClassId(e.target.value)} className="sg-input">
                     <option value="">No class yet</option>
                     {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </select>
                 </label>
-                <label style={field}>Guardian name (optional)<input maxLength={120} value={guardianName} onChange={(e) => setGuardianName(e.target.value)} style={input} /></label>
-                <label style={field}>Guardian phone (optional)<input maxLength={30} inputMode="tel" value={guardianPhone} onChange={(e) => setGuardianPhone(e.target.value)} style={input} /></label>
+                <label className="sg-field">Guardian name (optional)<input maxLength={120} value={guardianName} onChange={(e) => setGuardianName(e.target.value)} className="sg-input" /></label>
+                <label className="sg-field">Guardian phone (optional)<input maxLength={30} inputMode="tel" value={guardianPhone} onChange={(e) => setGuardianPhone(e.target.value)} className="sg-input" /></label>
               </div>
-              <button disabled={busy} style={{ ...primary, marginTop: 14 }}>Add student</button>
+              <button disabled={busy} className="sg-btn" style={{ marginTop: 14 }}>Add student</button>
             </form>
 
-            <section style={panel}>
-              <h2 style={heading}><Upload size={19} /> Import from a spreadsheet</h2>
-              <p style={muted}>Save your Excel sheet as CSV, with the columns in the template. Class names must match your classes exactly. Students whose admission number is already on your list are skipped.</p>
+            <section className="sg-card">
+              <h2 className="sg-h2"><Upload size={19} /> Import from a spreadsheet</h2>
+              <p className="sg-muted">Save your Excel sheet as CSV, with the columns in the template. Class names must match your classes exactly. Students whose admission number is already on your list are skipped.</p>
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-                <button type="button" onClick={downloadTemplate} style={secondary}>Download the template</button>
-                <label style={{ ...field, flex: "1 1 220px" }}>Choose the CSV file<input type="file" accept=".csv,text/csv" disabled={busy} onChange={importFile} style={input} /></label>
+                <button type="button" onClick={downloadTemplate} className="sg-btn sg-btn-ghost">Download the template</button>
+                <label className="sg-field" style={{ flex: "1 1 220px" }}>Choose the CSV file<input type="file" accept=".csv,text/csv" disabled={busy} onChange={importFile} className="sg-input" /></label>
               </div>
               {importResult && (
                 <div style={{ marginTop: 12 }}>
-                  <p style={muted}>Added {importResult.created}. Skipped {importResult.skipped_existing} already on your list.{importResult.errors.length > 0 ? ` ${importResult.errors.length} rows need fixing:` : ""}</p>
-                  {importResult.errors.slice(0, 20).map((item) => <p key={`${item.row}-${item.message}`} style={{ ...muted, color: "#a23b3b", margin: "2px 0" }}>Row {item.row}: {item.message}</p>)}
+                  <p className="sg-muted">Added {importResult.created}. Skipped {importResult.skipped_existing} already on your list.{importResult.errors.length > 0 ? ` ${importResult.errors.length} rows need fixing:` : ""}</p>
+                  {importResult.errors.slice(0, 20).map((item) => <p key={`${item.row}-${item.message}`} className="sg-muted" style={{ color: "#a23b3b", margin: "2px 0" }}>Row {item.row}: {item.message}</p>)}
                 </div>
               )}
             </section>
 
-            <section style={panel}>
-              <h2 style={heading}>Student list ({students.length})</h2>
+            <section className="sg-card">
+              <h2 className="sg-h2">Student list ({students.length})</h2>
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
-                <input aria-label="Search students" placeholder="Search by name or admission number" value={search} onChange={(e) => setSearch(e.target.value)} style={{ ...input, flex: "2 1 220px" }} />
-                <select aria-label="Filter by class" value={classFilter} onChange={(e) => setClassFilter(e.target.value)} style={{ ...input, flex: "1 1 160px" }}>
+                <input aria-label="Search students" placeholder="Search by name or admission number" value={search} onChange={(e) => setSearch(e.target.value)} className="sg-input" style={{ flex: "2 1 220px" }} />
+                <select aria-label="Filter by class" value={classFilter} onChange={(e) => setClassFilter(e.target.value)} className="sg-input" style={{ flex: "1 1 160px" }}>
                   <option value="">All classes</option>
                   {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                 </select>
               </div>
-              {students.length === 0 && <p style={muted}>No students yet. Add one above, or import a spreadsheet.</p>}
+              {students.length === 0 && <p className="sg-muted">No students yet. Add one above, or import a spreadsheet.</p>}
               {students.map((student) => (
-                <div key={student.id} style={row}>
+                <div key={student.id} className="sg-row">
                   <div style={{ flex: "1 1 220px" }}>
                     <strong>{student.full_name}</strong>
-                    <div style={muted}>{student.admission_number}{student.on_knova ? " · On KNOVA" : ""}</div>
+                    <div className="sg-muted">{student.admission_number}{student.on_knova ? " · On KNOVA" : ""}</div>
                   </div>
-                  <select aria-label={`Class for ${student.full_name}`} value={student.class_id ?? ""} disabled={busy} onChange={(e) => changeClass(student, e.target.value)} style={{ ...input, flex: "1 1 170px" }}>
+                  <select aria-label={`Class for ${student.full_name}`} value={student.class_id ?? ""} disabled={busy} onChange={(e) => changeClass(student, e.target.value)} className="sg-input" style={{ flex: "1 1 170px" }}>
                     <option value="">No class</option>
                     {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </select>
-                  <button type="button" disabled={busy} onClick={() => markLeft(student)} style={secondary}>Mark as left</button>
+                  <button type="button" disabled={busy} onClick={() => markLeft(student)} className="sg-btn sg-btn-ghost">Mark as left</button>
                 </div>
               ))}
             </section>
           </>
         )}
-      </main>
+      </div>
     </AppShell>
   );
 }
-
-const panel: React.CSSProperties = { background: "#fff", border: "1px solid #e8e1ef", borderRadius: 15, padding: 20, marginTop: 16 };
-const heading: React.CSSProperties = { display: "flex", alignItems: "center", gap: 9, color: "#30243b", fontSize: 18, margin: "0 0 12px" };
-const muted: React.CSSProperties = { color: "#6b6472", fontSize: 14, lineHeight: 1.5, margin: "4px 0" };
-const field: React.CSSProperties = { display: "grid", gap: 6, color: "#4c4058", fontSize: 14, fontWeight: 700 };
-const input: React.CSSProperties = { boxSizing: "border-box", width: "100%", padding: "11px 12px", border: "1px solid #ded6e7", borderRadius: 9, font: "inherit", background: "#fff" };
-const primary: React.CSSProperties = { border: 0, borderRadius: 9, padding: "12px 16px", background: "#4b267d", color: "#fff", fontWeight: 700, cursor: "pointer" };
-const secondary: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 7, border: "1px solid #d8cde3", borderRadius: 9, padding: "10px 13px", background: "#fff", color: "#4b267d", fontWeight: 700, cursor: "pointer" };
-const row: React.CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", borderTop: "1px solid #eee9f2", padding: "12px 0" };
