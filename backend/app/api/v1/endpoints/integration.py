@@ -286,7 +286,7 @@ class KnovaMigrationPayload(BaseModel):
     knova_user_id: UUID
     email: str = Field(min_length=3, max_length=254)
     full_name: str = Field(default="", max_length=200)
-    knova_role: str = Field(pattern=r"^(student|guardian)$")
+    knova_role: str = Field(pattern=r"^(student|guardian|admin)$")
 
 
 def _verify_knova_identity_request(request: Request, raw_body: bytes, action: str) -> None:
