@@ -24,6 +24,7 @@ class SchoolRosterMigrationSafetyTests(unittest.TestCase):
         for name in (
             "sage_v2_integration_link_status",
             "sage_v2_integration_request_link",
+            "sage_v2_integration_school_classes",
             "sage_v2_integration_revoke_link",
         ):
             with self.subTest(function=name):
