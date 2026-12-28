@@ -1,6 +1,7 @@
 """School codes, school-managed student lists and KNOVA link requests.
 
-Replaces the class-code linking from the two earlier school-link migrations.
+Adds the school-roster linking flow alongside the legacy class-code flow.
+Legacy tables and functions are intentionally retained during the transition.
 
 Revision ID: c5e7a9b1d3f6
 Revises: b4d6f8a0c2e5
