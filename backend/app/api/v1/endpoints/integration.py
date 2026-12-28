@@ -6,7 +6,7 @@ import time
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -25,6 +25,12 @@ class LinkRequest(BaseModel):
     class_id: UUID | None = None
     admission_number: str | None = Field(default=None, min_length=1, max_length=40)
     terms_version: str = Field(min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def require_class_or_legacy_admission(self):
+        if self.class_id is None and self.admission_number is None:
+            raise ValueError("A class selection is required")
+        return self
 
 
 class LinkRef(BaseModel):
