@@ -58,6 +58,7 @@ export default function StudentsPage() {
   const [requests, setRequests] = useState<LinkRequest[]>([]);
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [newClass, setNewClass] = useState<Record<string, string>>({});
+  const [newAdmission, setNewAdmission] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState("");
   const [admission, setAdmission] = useState("");
@@ -86,6 +87,14 @@ export default function StudentsPage() {
       setAllStudents(everyone.students);
       setPicked((current) => ({
         ...Object.fromEntries(requestResult.requests.filter((r) => r.suggested_id && !r.suggested_taken).map((r) => [r.link_ref, r.suggested_id as string])),
+        ...current,
+      }));
+      setNewClass((current) => ({
+        ...Object.fromEntries(requestResult.requests.filter((r) => r.requested_class_id).map((r) => [r.link_ref, r.requested_class_id as string])),
+        ...current,
+      }));
+      setNewAdmission((current) => ({
+        ...Object.fromEntries(requestResult.requests.filter((r) => r.claimed_admission_number).map((r) => [r.link_ref, r.claimed_admission_number as string])),
         ...current,
       }));
     } catch (err) {
@@ -184,8 +193,15 @@ export default function StudentsPage() {
   async function decide(request: LinkRequest, action: "approve" | "new" | "reject") {
     await run(async () => {
       if (action === "reject") await rejectLinkRequest(request.link_ref);
-      else if (action === "new") await approveLinkRequest(request.link_ref, { create_student: true, ...(newClass[request.link_ref] ? { class_id: newClass[request.link_ref] } : {}) });
-      else await approveLinkRequest(request.link_ref, { school_student_id: picked[request.link_ref] });
+      else if (action === "new") await approveLinkRequest(request.link_ref, {
+        create_student: true,
+        admission_number: (newAdmission[request.link_ref] ?? request.claimed_admission_number ?? "").trim(),
+        ...(newClass[request.link_ref] || request.requested_class_id ? { class_id: newClass[request.link_ref] || request.requested_class_id as string } : {}),
+      });
+      else await approveLinkRequest(request.link_ref, {
+        school_student_id: picked[request.link_ref],
+        ...(newClass[request.link_ref] || request.requested_class_id ? { class_id: newClass[request.link_ref] || request.requested_class_id as string } : {}),
+      });
       await Promise.all([loadMeta(), loadStudents()]);
     }, action === "reject" ? "Request rejected." : "Request approved.");
   }
@@ -230,26 +246,33 @@ export default function StudentsPage() {
                 <div key={request.link_ref} className="sg-row">
                   <div style={{ flex: "1 1 280px" }}>
                     <strong style={{ fontSize: 17 }}>{request.display_name}</strong>
-                    <div className="sg-muted">Admission number given: {request.claimed_admission_number} · {new Date(request.requested_at).toLocaleDateString()}</div>
+                    <div className="sg-muted">
+                      {request.requested_class ? `Requested class: ${request.requested_class} · ` : ""}
+                      {request.claimed_admission_number ? `Admission number given: ${request.claimed_admission_number} · ` : ""}
+                      {new Date(request.requested_at).toLocaleDateString()}
+                    </div>
                     {request.suggested_id && !request.suggested_taken && <div className="sg-muted" style={{ color: "#176b40" }}>Matches {request.suggested_name}{request.suggested_class ? `, ${request.suggested_class}` : ""}</div>}
                     {request.suggested_taken && <div className="sg-muted" style={{ color: "#a23b3b" }}>{request.suggested_name} is already linked to another KNOVA account.</div>}
-                    {!request.suggested_id && <div className="sg-muted">No student on your list has that admission number.</div>}
+                    {!request.suggested_id && <div className="sg-muted">No exact name match was found. Select the correct student or add a new registry record.</div>}
                   </div>
                   <div style={{ display: "grid", gap: 8, flex: "1 1 280px" }}>
                     <select aria-label="Match to a student" value={picked[request.link_ref] ?? ""} onChange={(e) => setPicked({ ...picked, [request.link_ref]: e.target.value })} className="sg-input">
                       <option value="">Match to a student…</option>
                       {allStudents.map((student) => <option key={student.id} value={student.id}>{student.full_name} · {student.admission_number}{student.class_name ? ` · ${student.class_name}` : ""}</option>)}
                     </select>
+                    <select aria-label="Approved class for this request" value={newClass[request.link_ref] ?? request.requested_class_id ?? ""} onChange={(e) => setNewClass({ ...newClass, [request.link_ref]: e.target.value })} className="sg-input">
+                      <option value="">Choose class…</option>
+                      {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <button type="button" disabled={busy || !picked[request.link_ref]} onClick={() => decide(request, "approve")} className="sg-btn">Approve</button>
+                      <button type="button" disabled={busy || !picked[request.link_ref] || !(newClass[request.link_ref] || request.requested_class_id)} onClick={() => decide(request, "approve")} className="sg-btn">Approve existing student</button>
                       <button type="button" disabled={busy} onClick={() => decide(request, "reject")} className="sg-btn sg-btn-ghost">Reject</button>
                     </div>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <select aria-label="Class for a new student" value={newClass[request.link_ref] ?? ""} onChange={(e) => setNewClass({ ...newClass, [request.link_ref]: e.target.value })} className="sg-input" style={{ flex: 1, minWidth: 130 }}>
-                        <option value="">Class (optional)</option>
-                        {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                      </select>
-                      <button type="button" disabled={busy} onClick={() => decide(request, "new")} className="sg-btn sg-btn-ghost">Add as new student</button>
+                    <div style={{ display: "grid", gap: 8 }}>
+                      <label className="sg-field">Admission number for the school registry
+                        <input maxLength={40} required value={newAdmission[request.link_ref] ?? request.claimed_admission_number ?? ""} onChange={(e) => setNewAdmission({ ...newAdmission, [request.link_ref]: e.target.value })} className="sg-input" />
+                      </label>
+                      <button type="button" disabled={busy || !(newAdmission[request.link_ref] ?? request.claimed_admission_number ?? "").trim() || !(newClass[request.link_ref] || request.requested_class_id)} onClick={() => decide(request, "new")} className="sg-btn sg-btn-ghost">Add as new student</button>
                     </div>
                   </div>
                 </div>
