@@ -208,10 +208,7 @@ async def before_user_created(request: Request, db: Session = Depends(get_db)):
     try:
         sage_active = bool(
             db.execute(
-                text(
-                    "SELECT EXISTS (SELECT 1 FROM public.users "
-                    "WHERE lower(trim(email)) = :email AND is_active IS TRUE)"
-                ),
+                text("SELECT private.sage_is_active_email(:email)"),
                 {"email": email},
             ).scalar()
         )
