@@ -232,7 +232,7 @@ def upgrade() -> None:
                 SELECT 1 FROM public.institution_classes c
                 WHERE c.id = p_class_id AND c.institution_id = v_institution AND c.is_active = true
             ) THEN
-                RAISE EXCEPTION 'invalid_class' USING ERRCODE = 'P0002';
+                RAISE EXCEPTION 'invalid_class' USING ERRCODE = '22023';
             END IF;
             INSERT INTO public.knova_link_requests
                 (link_ref, institution_id, requested_class_id, claimed_admission_number, display_name, status, terms_version)
