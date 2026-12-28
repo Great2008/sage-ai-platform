@@ -17,7 +17,9 @@ export type RosterStudent = {
 export type LinkRequest = {
   link_ref: string;
   display_name: string;
-  claimed_admission_number: string;
+  claimed_admission_number: string | null;
+  requested_class_id: string | null;
+  requested_class: string | null;
   status: string;
   requested_at: string;
   suggested_id: string | null;
@@ -69,7 +71,7 @@ export const bulkStudents = (students: BulkRow[]) =>
 export const getLinkRequests = (status = "pending_school") =>
   sageApiFetch<{ requests: LinkRequest[] }>(`${BASE}/link-requests?status=${encodeURIComponent(status)}`);
 
-export const approveLinkRequest = (linkRef: string, input: { school_student_id?: string; create_student?: boolean; class_id?: string }) =>
+export const approveLinkRequest = (linkRef: string, input: { school_student_id?: string; create_student?: boolean; class_id?: string; admission_number?: string }) =>
   sageApiFetch<{ ok: boolean }>(`${BASE}/link-requests/${encodeURIComponent(linkRef)}/approve`, { method: "POST", body: JSON.stringify(input) });
 
 export const rejectLinkRequest = (linkRef: string) =>

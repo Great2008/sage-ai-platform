@@ -37,8 +37,9 @@ class SchoolRosterValidationTests(unittest.TestCase):
             BulkIn(students=[dict(admission_number=str(n), full_name="A") for n in range(501)])
 
     def test_approval_fields_are_strict(self):
-        self.assertTrue(ApproveIn(create_student=True).create_student)
+        self.assertTrue(ApproveIn(create_student=True, admission_number="SCH/001").create_student)
         self.assertIsNotNone(ApproveIn(school_student_id=uuid4()).school_student_id)
+        self.assertEqual(ApproveIn(admission_number=" SCH/002 ").admission_number, "SCH/002")
         with self.assertRaises(ValidationError):
             ApproveIn(status="active")
 

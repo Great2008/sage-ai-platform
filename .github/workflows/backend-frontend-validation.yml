@@ -31,6 +31,10 @@ jobs:
           pip install -r backend/requirements.txt
       - name: Compile backend modules
         run: python -m compileall -q backend/app backend/main.py alembic
+      - name: Run backend unit tests
+        run: python -m unittest discover -s backend/tests -v
+        env:
+          PYTHONPATH: backend
 
   frontend-production-build:
     runs-on: ubuntu-latest

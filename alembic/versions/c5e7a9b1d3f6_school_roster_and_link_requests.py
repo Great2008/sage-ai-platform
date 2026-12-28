@@ -1,6 +1,7 @@
 """School codes, school-managed student lists and KNOVA link requests.
 
-Replaces the class-code linking from the two earlier school-link migrations.
+Adds the school-roster linking flow alongside the legacy class-code flow.
+Legacy tables and functions are intentionally retained during the transition.
 
 Revision ID: c5e7a9b1d3f6
 Revises: b4d6f8a0c2e5
@@ -27,13 +28,8 @@ TEACHER_OF_CLASS = """EXISTS (SELECT 1 FROM users u
 
 
 def upgrade() -> None:
-    # Clean break: the first version of linking used class codes and held test data only.
-    op.execute("""
-        DROP FUNCTION IF EXISTS public.sage_integration_redeem_link(text, uuid, text, boolean, text);
-        DROP FUNCTION IF EXISTS public.sage_integration_revoke_link(uuid);
-        DROP TABLE IF EXISTS public.knova_student_links;
-        DROP TABLE IF EXISTS public.school_join_codes;
-    """)
+    # Preserve the legacy class-code tables and functions. Existing KNOVA links
+    # and join codes remain available while the school-roster flow is introduced.
 
     op.execute("""
         CREATE FUNCTION public.sage_generate_school_code() RETURNS text
@@ -97,7 +93,8 @@ def upgrade() -> None:
             link_ref uuid PRIMARY KEY,
             institution_id uuid NOT NULL REFERENCES public.institutions (id) ON DELETE RESTRICT,
             school_student_id uuid REFERENCES public.school_students (id) ON DELETE RESTRICT,
-            claimed_admission_number text NOT NULL CHECK (char_length(claimed_admission_number) BETWEEN 1 AND 40),
+            claimed_admission_number text CHECK (claimed_admission_number IS NULL OR char_length(claimed_admission_number) BETWEEN 1 AND 40),
+            requested_class_id uuid REFERENCES public.institution_classes (id) ON DELETE RESTRICT,
             display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 120),
             status text NOT NULL CHECK (status IN ('pending_school', 'active', 'rejected', 'revoked')),
             terms_version text NOT NULL,
@@ -193,40 +190,93 @@ def upgrade() -> None:
 
     # Server-to-server functions used by KNOVA through signed requests.
     op.execute("""
-        CREATE FUNCTION public.sage_integration_link_status(p_link_ref uuid)
+        CREATE FUNCTION public.sage_v2_integration_link_status(p_link_ref uuid)
         RETURNS TABLE (out_institution text, out_class text, out_status text)
         LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
-            SELECT i.name::text, CASE WHEN r.status = 'active' THEN c.name::text END, r.status
+            SELECT i.name::text,
+                   CASE WHEN r.status = 'active' THEN c.name::text ELSE requested.name::text END,
+                   r.status
             FROM public.knova_link_requests r
             JOIN public.institutions i ON i.id = r.institution_id
             LEFT JOIN public.school_students s ON s.id = r.school_student_id
             LEFT JOIN public.institution_classes c ON c.id = s.class_id
+            LEFT JOIN public.institution_classes requested ON requested.id = r.requested_class_id
             WHERE r.link_ref = p_link_ref
         $sage$;
 
-        CREATE FUNCTION public.sage_integration_request_link(
-            p_school_code text, p_link_ref uuid, p_display_name text, p_admission_number text, p_terms_version text
+        CREATE FUNCTION public.sage_v2_integration_school_classes(p_school_code text)
+        RETURNS TABLE (out_institution text, out_class_id uuid, out_class text)
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
+            SELECT i.name::text, c.id, c.name::text
+            FROM public.institutions i
+            JOIN public.institution_classes c ON c.institution_id = i.id
+            WHERE i.school_code = upper(btrim(p_school_code))
+              AND i.is_active = true AND c.is_active = true
+            ORDER BY c.name
+        $sage$;
+
+        CREATE FUNCTION public.sage_v2_integration_request_link(
+            p_school_code text, p_link_ref uuid, p_display_name text, p_class_id uuid, p_admission_number text, p_terms_version text
         )
         RETURNS TABLE (out_institution text, out_class text, out_status text)
         LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
         DECLARE
             v_institution uuid;
+            v_requested_class uuid;
+            v_legacy_code public.school_join_codes%ROWTYPE;
+            v_rows integer;
         BEGIN
-            SELECT i.id INTO v_institution FROM public.institutions i
-            WHERE i.school_code = upper(p_school_code) AND i.is_active;
-            IF NOT FOUND THEN
-                RAISE EXCEPTION 'invalid_code' USING ERRCODE = 'P0002';
+            IF p_class_id IS NOT NULL THEN
+                SELECT i.id INTO v_institution FROM public.institutions i
+                WHERE i.school_code = upper(btrim(p_school_code)) AND i.is_active;
+                IF NOT FOUND THEN
+                    RAISE EXCEPTION 'invalid_code' USING ERRCODE = 'P0002';
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM public.institution_classes c
+                    WHERE c.id = p_class_id AND c.institution_id = v_institution AND c.is_active = true
+                ) THEN
+                    RAISE EXCEPTION 'invalid_class' USING ERRCODE = '22023';
+                END IF;
+                v_requested_class := p_class_id;
+            ELSE
+                -- Older KNOVA builds use a class-specific join code plus an admission number.
+                -- Keep that flow working while newer builds use the school-wide code and class picker.
+                SELECT jc.* INTO v_legacy_code
+                FROM public.school_join_codes jc
+                JOIN public.institutions i ON i.id = jc.institution_id AND i.is_active
+                JOIN public.institution_classes c ON c.id = jc.class_id AND c.is_active
+                WHERE jc.code = upper(btrim(p_school_code))
+                  AND jc.is_active AND jc.expires_at > now() AND jc.uses < jc.max_uses
+                FOR UPDATE OF jc;
+                IF FOUND THEN
+                    v_institution := v_legacy_code.institution_id;
+                    v_requested_class := v_legacy_code.class_id;
+                ELSE
+                    SELECT i.id INTO v_institution FROM public.institutions i
+                    WHERE i.school_code = upper(btrim(p_school_code)) AND i.is_active;
+                    IF NOT FOUND THEN
+                        RAISE EXCEPTION 'invalid_code' USING ERRCODE = 'P0002';
+                    END IF;
+                    IF nullif(btrim(p_admission_number), '') IS NULL THEN
+                        RAISE EXCEPTION 'missing_student_reference' USING ERRCODE = '22023';
+                    END IF;
+                END IF;
             END IF;
             INSERT INTO public.knova_link_requests
-                (link_ref, institution_id, claimed_admission_number, display_name, status, terms_version)
-            VALUES (p_link_ref, v_institution, left(btrim(p_admission_number), 40), left(btrim(p_display_name), 120),
-                    'pending_school', p_terms_version)
+                (link_ref, institution_id, requested_class_id, claimed_admission_number, display_name, status, terms_version)
+            VALUES (p_link_ref, v_institution, v_requested_class, nullif(left(btrim(p_admission_number), 40), ''),
+                    left(btrim(p_display_name), 120), 'pending_school', p_terms_version)
             ON CONFLICT (link_ref) DO NOTHING;
-            RETURN QUERY SELECT * FROM public.sage_integration_link_status(p_link_ref);
+            GET DIAGNOSTICS v_rows = ROW_COUNT;
+            IF v_rows = 1 AND v_legacy_code.code IS NOT NULL THEN
+                UPDATE public.school_join_codes SET uses = uses + 1 WHERE code = v_legacy_code.code;
+            END IF;
+            RETURN QUERY SELECT * FROM public.sage_v2_integration_link_status(p_link_ref);
         END
         $sage$;
 
-        CREATE FUNCTION public.sage_integration_revoke_link(p_link_ref uuid) RETURNS boolean
+        CREATE FUNCTION public.sage_v2_integration_revoke_link(p_link_ref uuid) RETURNS boolean
         LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $sage$
         BEGIN
             PERFORM 1 FROM public.knova_link_requests WHERE link_ref = p_link_ref;
@@ -242,22 +292,25 @@ def upgrade() -> None:
         REVOKE ALL ON FUNCTION public.sage_generate_school_code() FROM PUBLIC;
         REVOKE ALL ON FUNCTION public.sage_my_school_code() FROM PUBLIC;
         REVOKE ALL ON FUNCTION public.sage_rotate_school_code() FROM PUBLIC;
-        REVOKE ALL ON FUNCTION public.sage_integration_link_status(uuid) FROM PUBLIC;
-        REVOKE ALL ON FUNCTION public.sage_integration_request_link(text, uuid, text, text, text) FROM PUBLIC;
-        REVOKE ALL ON FUNCTION public.sage_integration_revoke_link(uuid) FROM PUBLIC;
+        REVOKE ALL ON FUNCTION public.sage_v2_integration_link_status(uuid) FROM PUBLIC;
+        REVOKE ALL ON FUNCTION public.sage_v2_integration_school_classes(text) FROM PUBLIC;
+        REVOKE ALL ON FUNCTION public.sage_v2_integration_request_link(text, uuid, text, uuid, text, text) FROM PUBLIC;
+        REVOKE ALL ON FUNCTION public.sage_v2_integration_revoke_link(uuid) FROM PUBLIC;
         GRANT EXECUTE ON FUNCTION public.sage_my_school_code() TO sage_app;
         GRANT EXECUTE ON FUNCTION public.sage_rotate_school_code() TO sage_app;
-        GRANT EXECUTE ON FUNCTION public.sage_integration_link_status(uuid) TO sage_app;
-        GRANT EXECUTE ON FUNCTION public.sage_integration_request_link(text, uuid, text, text, text) TO sage_app;
-        GRANT EXECUTE ON FUNCTION public.sage_integration_revoke_link(uuid) TO sage_app;
+        GRANT EXECUTE ON FUNCTION public.sage_v2_integration_link_status(uuid) TO sage_app;
+        GRANT EXECUTE ON FUNCTION public.sage_v2_integration_school_classes(text) TO sage_app;
+        GRANT EXECUTE ON FUNCTION public.sage_v2_integration_request_link(text, uuid, text, uuid, text, text) TO sage_app;
+        GRANT EXECUTE ON FUNCTION public.sage_v2_integration_revoke_link(uuid) TO sage_app;
     """)
 
 
 def downgrade() -> None:
     op.execute("""
-        DROP FUNCTION IF EXISTS public.sage_integration_revoke_link(uuid);
-        DROP FUNCTION IF EXISTS public.sage_integration_request_link(text, uuid, text, text, text);
-        DROP FUNCTION IF EXISTS public.sage_integration_link_status(uuid);
+        DROP FUNCTION IF EXISTS public.sage_v2_integration_revoke_link(uuid);
+        DROP FUNCTION IF EXISTS public.sage_v2_integration_request_link(text, uuid, text, uuid, text, text);
+        DROP FUNCTION IF EXISTS public.sage_v2_integration_school_classes(text);
+        DROP FUNCTION IF EXISTS public.sage_v2_integration_link_status(uuid);
         DROP FUNCTION IF EXISTS public.sage_rotate_school_code();
         DROP FUNCTION IF EXISTS public.sage_my_school_code();
         DROP TABLE IF EXISTS public.knova_link_requests;

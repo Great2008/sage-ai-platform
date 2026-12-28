@@ -3,11 +3,11 @@ import unittest
 
 from pydantic import ValidationError
 
-from app.api.v1.endpoints.integration import LinkRequest, signature_for, signature_is_valid
+from app.api.v1.endpoints.integration import ClassesRequest, LinkRequest, signature_for, signature_is_valid
 
 SECRET = "x" * 40
 BODY = b'{"link_ref":"7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11"}'
-REQUEST = dict(link_ref="7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11", display_name="Ada Obi", admission_number="RC/2024/001", terms_version="2026-12")
+REQUEST = dict(link_ref="7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11", display_name="Ada Obi", class_id="b2a2c0e0-2e3f-4f55-8e11-123456789abc", terms_version="2026-12")
 
 
 def signed(action="links.revoke", body=BODY):
@@ -43,9 +43,9 @@ class KnovaIntegrationSignatureTests(unittest.TestCase):
 
 
 class KnovaIntegrationRequestTests(unittest.TestCase):
-    def test_valid_request_is_accepted_and_trimmed(self):
-        data = LinkRequest(school_code="TESTJN23", **{**REQUEST, "admission_number": "  RC/2024/001 "})
-        self.assertEqual(data.admission_number, "RC/2024/001")
+    def test_valid_request_is_accepted(self):
+        data = LinkRequest(school_code="TESTJN23", **REQUEST)
+        self.assertEqual(str(data.class_id), REQUEST["class_id"])
 
     def test_school_code_must_use_the_allowed_alphabet_and_length(self):
         for bad in ["testjn23", "TESTJN2", "TESTJN20", "TESTJNIO", "TESTJN234"]:
@@ -53,9 +53,23 @@ class KnovaIntegrationRequestTests(unittest.TestCase):
                 with self.assertRaises(ValidationError):
                     LinkRequest(school_code=bad, **REQUEST)
 
-    def test_admission_number_is_required(self):
+    def test_new_class_selection_and_legacy_admission_are_supported(self):
+        self.assertIsNotNone(LinkRequest(school_code="TESTJN23", **REQUEST).class_id)
+        legacy = dict(REQUEST)
+        legacy.pop("class_id")
+        legacy["admission_number"] = "RC/2024/001"
+        self.assertEqual(LinkRequest(school_code="TESTJN23", **legacy).admission_number, "RC/2024/001")
+
+    def test_link_request_requires_a_class_or_legacy_admission(self):
+        request = dict(REQUEST)
+        request.pop("class_id")
         with self.assertRaises(ValidationError):
-            LinkRequest(school_code="TESTJN23", **{**REQUEST, "admission_number": "   "})
+            LinkRequest(school_code="TESTJN23", **request)
+
+    def test_class_lookup_requires_a_valid_school_code(self):
+        self.assertEqual(ClassesRequest(school_code="TESTJN23").school_code, "TESTJN23")
+        with self.assertRaises(ValidationError):
+            ClassesRequest(school_code="TESTJN20")
 
 
 if __name__ == "__main__":

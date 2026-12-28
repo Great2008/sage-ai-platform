@@ -6,7 +6,7 @@ import time
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -22,12 +22,24 @@ class LinkRequest(BaseModel):
     school_code: str = Field(pattern=r"^[A-HJ-NP-Z2-9]{8}$")
     link_ref: UUID
     display_name: str = Field(min_length=1, max_length=120)
-    admission_number: str = Field(min_length=1, max_length=40)
+    class_id: UUID | None = None
+    admission_number: str | None = Field(default=None, min_length=1, max_length=40)
     terms_version: str = Field(min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def require_class_or_legacy_admission(self):
+        if self.class_id is None and self.admission_number is None:
+            raise ValueError("A class selection is required")
+        return self
 
 
 class LinkRef(BaseModel):
     link_ref: UUID
+
+
+class ClassesRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    school_code: str = Field(pattern=r"^[A-HJ-NP-Z2-9]{8}$")
 
 
 def signature_for(secret: str, timestamp: str, action: str, body: bytes) -> str:
@@ -71,25 +83,44 @@ def as_link(row) -> dict:
 @router.post("/links/request")
 def request_link(body: bytes = Depends(signed("links.request")), db: Session = Depends(get_db)):
     data = parse(LinkRequest, body)
+    if data.class_id is None and data.admission_number is None:
+        raise HTTPException(422, "Choose a class or provide the legacy student reference")
     try:
         row = db.execute(
-            text("SELECT * FROM public.sage_integration_request_link(:code, :ref, :name, :admission, :terms)"),
+            text("SELECT * FROM public.sage_v2_integration_request_link(:code, :ref, :name, :class_id, :admission, :terms)"),
             {"code": data.school_code, "ref": data.link_ref, "name": data.display_name,
-             "admission": data.admission_number, "terms": data.terms_version},
+             "class_id": data.class_id, "admission": data.admission_number, "terms": data.terms_version},
         ).mappings().first()
         db.commit()
     except DBAPIError as error:
         db.rollback()
         if getattr(error.orig, "sqlstate", None) == "P0002":
             raise HTTPException(404, "Invalid code")
+        if getattr(error.orig, "sqlstate", None) == "22023":
+            raise HTTPException(422, "The selected class does not belong to this school")
         raise
     return as_link(row)
+
+
+@router.post("/links/classes")
+def link_classes(body: bytes = Depends(signed("links.classes")), db: Session = Depends(get_db)):
+    data = parse(ClassesRequest, body)
+    rows = db.execute(
+        text("SELECT * FROM public.sage_v2_integration_school_classes(:code)"),
+        {"code": data.school_code},
+    ).mappings().all()
+    if not rows:
+        raise HTTPException(404, "School code is invalid or the school has no active classes")
+    return {
+        "institution": rows[0]["out_institution"],
+        "classes": [{"id": str(row["out_class_id"]), "name": row["out_class"]} for row in rows],
+    }
 
 
 @router.post("/links/status")
 def link_status(body: bytes = Depends(signed("links.status")), db: Session = Depends(get_db)):
     data = parse(LinkRef, body)
-    row = db.execute(text("SELECT * FROM public.sage_integration_link_status(:ref)"), {"ref": data.link_ref}).mappings().first()
+    row = db.execute(text("SELECT * FROM public.sage_v2_integration_link_status(:ref)"), {"ref": data.link_ref}).mappings().first()
     if row is None:
         raise HTTPException(404, "Link not found")
     return as_link(row)
@@ -98,7 +129,7 @@ def link_status(body: bytes = Depends(signed("links.status")), db: Session = Dep
 @router.post("/links/revoke")
 def revoke(body: bytes = Depends(signed("links.revoke")), db: Session = Depends(get_db)):
     data = parse(LinkRef, body)
-    found = db.execute(text("SELECT public.sage_integration_revoke_link(:ref)"), {"ref": data.link_ref}).scalar()
+    found = db.execute(text("SELECT public.sage_v2_integration_revoke_link(:ref)"), {"ref": data.link_ref}).scalar()
     db.commit()
     if not found:
         raise HTTPException(404, "Link not found")
