@@ -1,10 +1,13 @@
 """Server-to-server endpoints used by KNOVA. Every request is signed with a shared secret."""
+import base64
 import hashlib
 import hmac
+import json
 import os
 import time
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import text
@@ -134,3 +137,122 @@ def revoke(body: bytes = Depends(signed("links.revoke")), db: Session = Depends(
     if not found:
         raise HTTPException(404, "Link not found")
     return {"ok": True}
+
+
+
+def verify_before_user_created_hook(
+    secret: str,
+    webhook_id: str,
+    webhook_timestamp: str,
+    webhook_signature: str,
+    body: bytes,
+    now: float | None = None,
+) -> bool:
+    """Verify Supabase's Standard Webhooks signature for the Auth signup hook."""
+    if not secret.startswith("v1,whsec_") or not webhook_id or not webhook_timestamp:
+        return False
+    try:
+        sent_at = int(webhook_timestamp)
+        key = base64.b64decode(secret.removeprefix("v1,whsec_"), validate=True)
+    except (TypeError, ValueError):
+        return False
+    if abs((now if now is not None else time.time()) - sent_at) > MAX_CLOCK_SKEW_SECONDS:
+        return False
+
+    signed_content = f"{webhook_id}.{webhook_timestamp}.".encode() + body
+    digest = base64.b64encode(
+        hmac.new(key, signed_content, hashlib.sha256).digest()
+    ).decode()
+    candidates = [
+        item.split(",", 1)[1]
+        for item in webhook_signature.split()
+        if item.startswith("v1,") and "," in item
+    ]
+    return any(hmac.compare_digest(digest, candidate) for candidate in candidates)
+
+
+@router.post("/before-user-created")
+async def before_user_created(request: Request, db: Session = Depends(get_db)):
+    """Supabase Auth hook: reject email signups already active in either platform."""
+    raw_body = await request.body()
+    hook_secret = os.environ.get("BEFORE_USER_CREATED_HOOK_SECRET", "")
+    if not verify_before_user_created_hook(
+        hook_secret,
+        request.headers.get("webhook-id", ""),
+        request.headers.get("webhook-timestamp", ""),
+        request.headers.get("webhook-signature", ""),
+        raw_body,
+    ):
+        raise HTTPException(401, "Invalid signup verification")
+
+    try:
+        payload = json.loads(raw_body)
+        email = str(payload.get("user", {}).get("email") or "").strip().casefold()
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Invalid signup payload")
+
+    if not email:
+        return {}
+
+    if "@" not in email or len(email) > 254:
+        raise HTTPException(400, "Enter a valid email address")
+
+    try:
+        sage_active = bool(
+            db.execute(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM public.users "
+                    "WHERE lower(trim(email)) = :email AND is_active IS TRUE)"
+                ),
+                {"email": email},
+            ).scalar()
+        )
+    except Exception:
+        db.rollback()
+        raise HTTPException(503, "Could not verify account status. Try again shortly")
+
+    if sage_active:
+        return {
+            "error": {
+                "http_code": 409,
+                "message": "An active account with this email already exists in SAGE or KNOVA. Sign in to your existing account instead.",
+            }
+        }
+
+    integration_secret = os.environ.get("SAGE_INTEGRATION_SECRET", "")
+    if len(integration_secret) < 32:
+        raise HTTPException(503, "Cross-platform account verification is not configured")
+
+    knova_url = os.environ.get(
+        "KNOVA_INTEGRATION_URL",
+        "https://backend-production-165ea380.up.railway.app",
+    ).rstrip("/")
+    check_body = json.dumps({"email": email}, separators=(",", ":")).encode()
+    timestamp = str(int(time.time()))
+    signature = signature_for(integration_secret, timestamp, "email.active", check_body)
+
+    try:
+        response = httpx.post(
+            f"{knova_url}/api/integration/email/active",
+            content=check_body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Timestamp": timestamp,
+                "X-Signature": signature,
+            },
+            timeout=5.0,
+        )
+        response.raise_for_status()
+        knova_active = bool(response.json().get("active"))
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(503, "Could not verify account status. Try again shortly")
+
+    if knova_active:
+        return {
+            "error": {
+                "http_code": 409,
+                "message": "An active account with this email already exists in SAGE or KNOVA. Sign in to your existing account instead.",
+            }
+        }
+
+    return {}
