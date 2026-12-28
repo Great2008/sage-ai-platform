@@ -84,6 +84,15 @@ def as_link(row) -> dict:
     return {"institution": row["out_institution"], "class_name": row["out_class"], "status": row["out_status"]}
 
 
+def sage_email_is_active(db: Session, email: str) -> bool:
+    return bool(
+        db.execute(
+            text("SELECT private.sage_is_active_email(:email)"),
+            {"email": email},
+        ).scalar()
+    )
+
+
 @router.post("/links/request")
 def request_link(body: bytes = Depends(signed("links.request")), db: Session = Depends(get_db)):
     data = parse(LinkRequest, body)
@@ -206,15 +215,7 @@ async def before_user_created(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(400, "Enter a valid email address")
 
     try:
-        sage_active = bool(
-            db.execute(
-                text(
-                    "SELECT EXISTS (SELECT 1 FROM public.users "
-                    "WHERE lower(trim(email)) = :email AND is_active IS TRUE)"
-                ),
-                {"email": email},
-            ).scalar()
-        )
+        sage_active = sage_email_is_active(db, email)
     except Exception:
         db.rollback()
         raise HTTPException(503, "Could not verify account status. Try again shortly")

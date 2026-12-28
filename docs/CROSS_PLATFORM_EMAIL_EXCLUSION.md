@@ -12,7 +12,7 @@ SAGE and KNOVA use separate Supabase Auth projects. A client-side check is not s
 - If either account lookup is unavailable, the hook fails closed and asks the user to retry.
 - KNOVA-to-SAGE account lookup is server-to-server and signed with the existing SAGE/KNOVA integration secret. The KNOVA lookup endpoint is not public without a valid signature.
 
-## Required one-time Supabase hook setup
+## Required database migration\n\nAfter merging the RLS-safe lookup fix, run the SAGE **Approved database migrations** workflow on `main` and confirm revision `d8f2a6c9b1e4` is applied before enabling either Auth Hook. The lookup function is private and executable only by the SAGE application role; existing row-level security policies remain unchanged.\n\n## Required one-time Supabase hook setup
 
 1. In Supabase Auth Hooks for **both** projects, create an HTTP **Before User Created** hook.
 2. Use this URL for both projects:
