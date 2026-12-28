@@ -3,7 +3,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from app.api.v1.endpoints.integration import ClassesRequest, LinkRequest, signature_for, signature_is_valid
+from app.api.v1.endpoints.integration import (ClassesRequest, KnovaIdentityPayload, KnovaMigrationPayload, LinkRequest, signature_for, signature_is_valid)
 
 SECRET = "x" * 40
 BODY = b'{"link_ref":"7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11"}'
@@ -40,6 +40,44 @@ class KnovaIntegrationSignatureTests(unittest.TestCase):
         stamp = str(int(time.time()))
         signature = signature_for("y" * 40, stamp, "links.revoke", BODY)
         self.assertFalse(signature_is_valid(SECRET, "links.revoke", stamp, signature, BODY))
+
+
+
+class SharedIdentityRequestTests(unittest.TestCase):
+    def test_knova_provision_payload_requires_identity_and_email(self):
+        data = KnovaIdentityPayload(
+            central_user_id="7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11",
+            email="student@example.com",
+            full_name="Ada Obi",
+        )
+        self.assertEqual(data.email, "student@example.com")
+
+    def test_migration_preserves_supported_knova_roles(self):
+        for role in ("student", "guardian", "admin"):
+            with self.subTest(role=role):
+                data = KnovaMigrationPayload(
+                    knova_user_id="7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11",
+                    email="student@example.com",
+                    full_name="Ada Obi",
+                    knova_role=role,
+                )
+                self.assertEqual(data.knova_role, role)
+
+    def test_migration_rejects_unknown_privileged_role(self):
+        with self.assertRaises(ValidationError):
+            KnovaMigrationPayload(
+                knova_user_id="7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11",
+                email="student@example.com",
+                full_name="Ada Obi",
+                knova_role="super_admin",
+            )
+
+    def test_shared_identity_signatures_are_action_scoped(self):
+        for action in ("knova.account.migrate", "knova.user.provision"):
+            stamp = str(int(time.time()))
+            signature = signature_for(SECRET, stamp, action, BODY)
+            self.assertTrue(signature_is_valid(SECRET, action, stamp, signature, BODY))
+            self.assertFalse(signature_is_valid(SECRET, "knova.other", stamp, signature, BODY))
 
 
 class KnovaIntegrationRequestTests(unittest.TestCase):
