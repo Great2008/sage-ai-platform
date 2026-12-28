@@ -87,6 +87,8 @@ def request_link(body: bytes = Depends(signed("links.request")), db: Session = D
         db.rollback()
         if getattr(error.orig, "sqlstate", None) == "P0002":
             raise HTTPException(404, "Invalid code")
+        if getattr(error.orig, "sqlstate", None) == "22023":
+            raise HTTPException(422, "The selected class does not belong to this school")
         raise
     return as_link(row)
 
