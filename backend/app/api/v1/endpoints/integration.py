@@ -9,6 +9,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -212,12 +213,15 @@ async def before_user_created(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(503, "Could not verify account status. Try again shortly")
 
     if sage_active:
-        return {
-            "error": {
-                "http_code": 409,
-                "message": "An active account with this email already exists in SAGE or KNOVA. Sign in to your existing account instead.",
-            }
-        }
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": {
+                    "http_code": 409,
+                    "message": "An active account with this email already exists in SAGE or KNOVA. Sign in to your existing account instead.",
+                }
+            },
+        )
 
     integration_secret = os.environ.get("SAGE_INTEGRATION_SECRET", "")
     if len(integration_secret) < 32:
