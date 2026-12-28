@@ -85,10 +85,6 @@ export default function StudentsPage() {
       setClasses(classResult.classes.filter((item) => item.is_active));
       setRequests(requestResult.requests);
       setAllStudents(everyone.students);
-      setPicked((current) => ({
-        ...Object.fromEntries(requestResult.requests.filter((r) => r.suggested_id && !r.suggested_taken).map((r) => [r.link_ref, r.suggested_id as string])),
-        ...current,
-      }));
       setNewClass((current) => ({
         ...Object.fromEntries(requestResult.requests.filter((r) => r.requested_class_id).map((r) => [r.link_ref, r.requested_class_id as string])),
         ...current,
@@ -251,7 +247,7 @@ export default function StudentsPage() {
                       {request.claimed_admission_number ? `Admission number given: ${request.claimed_admission_number} · ` : ""}
                       {new Date(request.requested_at).toLocaleDateString()}
                     </div>
-                    {request.suggested_id && !request.suggested_taken && <div className="sg-muted" style={{ color: "#176b40" }}>Matches {request.suggested_name}{request.suggested_class ? `, ${request.suggested_class}` : ""}</div>}
+                    {request.suggested_id && !request.suggested_taken && <div className="sg-muted" style={{ color: "#176b40" }}>Possible name match: {request.suggested_name}{request.suggested_class ? `, ${request.suggested_class}` : ""}</div>}
                     {request.suggested_taken && <div className="sg-muted" style={{ color: "#a23b3b" }}>{request.suggested_name} is already linked to another KNOVA account.</div>}
                     {!request.suggested_id && <div className="sg-muted">No exact name match was found. Select the correct student or add a new registry record.</div>}
                   </div>
