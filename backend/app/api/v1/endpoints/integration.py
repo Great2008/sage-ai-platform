@@ -22,12 +22,17 @@ class LinkRequest(BaseModel):
     school_code: str = Field(pattern=r"^[A-HJ-NP-Z2-9]{8}$")
     link_ref: UUID
     display_name: str = Field(min_length=1, max_length=120)
-    admission_number: str = Field(min_length=1, max_length=40)
+    class_id: UUID
     terms_version: str = Field(min_length=1, max_length=20)
 
 
 class LinkRef(BaseModel):
     link_ref: UUID
+
+
+class ClassesRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    school_code: str = Field(pattern=r"^[A-HJ-NP-Z2-9]{8}$")
 
 
 def signature_for(secret: str, timestamp: str, action: str, body: bytes) -> str:
@@ -73,9 +78,9 @@ def request_link(body: bytes = Depends(signed("links.request")), db: Session = D
     data = parse(LinkRequest, body)
     try:
         row = db.execute(
-            text("SELECT * FROM public.sage_v2_integration_request_link(:code, :ref, :name, :admission, :terms)"),
+            text("SELECT * FROM public.sage_v2_integration_request_link(:code, :ref, :name, :class_id, :terms)"),
             {"code": data.school_code, "ref": data.link_ref, "name": data.display_name,
-             "admission": data.admission_number, "terms": data.terms_version},
+             "class_id": data.class_id, "terms": data.terms_version},
         ).mappings().first()
         db.commit()
     except DBAPIError as error:
@@ -84,6 +89,21 @@ def request_link(body: bytes = Depends(signed("links.request")), db: Session = D
             raise HTTPException(404, "Invalid code")
         raise
     return as_link(row)
+
+
+@router.post("/links/classes")
+def link_classes(body: bytes = Depends(signed("links.classes")), db: Session = Depends(get_db)):
+    data = parse(ClassesRequest, body)
+    rows = db.execute(
+        text("SELECT * FROM public.sage_v2_integration_school_classes(:code)"),
+        {"code": data.school_code},
+    ).mappings().all()
+    if not rows:
+        raise HTTPException(404, "School code is invalid or the school has no active classes")
+    return {
+        "institution": rows[0]["out_institution"],
+        "classes": [{"id": str(row["out_class_id"]), "name": row["out_class"]} for row in rows],
+    }
 
 
 @router.post("/links/status")
