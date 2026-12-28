@@ -4,8 +4,10 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import time
 from uuid import UUID
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -16,6 +18,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.models.identity import User
 
 router = APIRouter()
 MAX_CLOCK_SKEW_SECONDS = 300
@@ -271,3 +274,162 @@ async def before_user_created(request: Request, db: Session = Depends(get_db)):
         )
 
     return {}
+
+
+class KnovaIdentityPayload(BaseModel):
+    central_user_id: UUID
+    email: str = Field(min_length=3, max_length=254)
+    full_name: str = Field(default="", max_length=200)
+
+
+class KnovaMigrationPayload(BaseModel):
+    knova_user_id: UUID
+    email: str = Field(min_length=3, max_length=254)
+    full_name: str = Field(default="", max_length=200)
+    knova_role: str = Field(pattern=r"^(student|guardian|admin)$")
+
+
+def _verify_knova_identity_request(request: Request, raw_body: bytes, action: str) -> None:
+    secret = os.environ.get("SAGE_INTEGRATION_SECRET", "")
+    timestamp = request.headers.get("x-timestamp", "")
+    signature = request.headers.get("x-signature", "")
+    if len(secret) < 32 or not signature_is_valid(secret, action, timestamp, signature, raw_body):
+        raise HTTPException(401, "Invalid integration signature")
+
+
+def _supabase_admin_headers(secret_key: str) -> dict:
+    return {
+        "apikey": secret_key,
+        "Authorization": f"Bearer {secret_key}",
+        "Content-Type": "application/json",
+    }
+
+
+async def _verify_central_sage_user(auth_user_id: UUID, email: str) -> None:
+    supabase_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
+    secret_key = os.environ.get("SUPABASE_SECRET_KEY", "")
+    if not supabase_url or not secret_key:
+        raise HTTPException(503, "Central identity verification is not configured")
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(
+                f"{supabase_url}/auth/v1/admin/users/{auth_user_id}",
+                headers=_supabase_admin_headers(secret_key),
+            )
+        if response.status_code != 200:
+            raise HTTPException(401, "The central SAGE account could not be verified")
+        payload = response.json()
+        user = payload.get("user", payload)
+        if (
+            str(user.get("id")) != str(auth_user_id)
+            or (user.get("email") or "").strip().casefold() != email
+            or user.get("email_confirmed_at") is None
+        ):
+            raise HTTPException(403, "Verify the central SAGE email before linking this account")
+    except httpx.HTTPError:
+        raise HTTPException(503, "Could not verify the central SAGE account. Please try again")
+
+
+def _ensure_sage_student_profile(db: Session, auth_user_id: UUID, email: str, full_name: str) -> None:
+    existing = db.query(User).filter(User.auth_user_id == auth_user_id).one_or_none()
+    if existing:
+        return
+    email_owners = db.query(User).filter(User.email.ilike(email)).limit(2).all()
+    if len(email_owners) > 1:
+        raise HTTPException(409, "More than one SAGE profile matches this email and needs account review")
+    if email_owners and email_owners[0].auth_user_id != auth_user_id:
+        raise HTTPException(409, "A SAGE profile already owns this email and needs account review")
+    db.add(User(
+        auth_user_id=auth_user_id,
+        institution_id=None,
+        full_name=full_name.strip() or "KNOVA Learner",
+        email=email,
+        role="student",
+        is_active=True,
+    ))
+    db.commit()
+
+
+@router.post("/knova-user-provision")
+async def provision_knova_user(request: Request, db: Session = Depends(get_db)):
+    """Idempotently create a least-privilege SAGE student profile for KNOVA users."""
+    raw_body = await request.body()
+    _verify_knova_identity_request(request, raw_body, "knova.user.provision")
+    data = parse(KnovaIdentityPayload, raw_body)
+    email = data.email.strip().casefold()
+    if "@" not in email:
+        raise HTTPException(422, "Invalid email address")
+    await _verify_central_sage_user(data.central_user_id, email)
+    _ensure_sage_student_profile(db, data.central_user_id, email, data.full_name)
+    return {"ok": True}
+
+
+@router.post("/knova-account-migration")
+async def migrate_knova_account(request: Request, db: Session = Depends(get_db)):
+    """Create the central SAGE identity for a verified legacy KNOVA account."""
+    raw_body = await request.body()
+    _verify_knova_identity_request(request, raw_body, "knova.account.migrate")
+    data = parse(KnovaMigrationPayload, raw_body)
+    email = data.email.strip().casefold()
+    if "@" not in email:
+        raise HTTPException(422, "Invalid email address")
+
+    supabase_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
+    secret_key = os.environ.get("SUPABASE_SECRET_KEY", "")
+    publishable_key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+    frontend_url = os.environ.get("SAGE_FRONTEND_URL", "https://sage-ai-platform.ccgworld.org").rstrip("/")
+    if not supabase_url or not secret_key or not publishable_key:
+        raise HTTPException(503, "Secure account migration is not configured")
+
+    admin_headers = _supabase_admin_headers(secret_key)
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        response = await client.post(
+            f"{supabase_url}/auth/v1/admin/users",
+            headers=admin_headers,
+            json={
+                "email": email,
+                "password": secrets.token_urlsafe(48),
+                "email_confirm": True,
+                "user_metadata": {
+                    "full_name": data.full_name,
+                    "account_type": data.knova_role,
+                },
+            },
+        )
+        if response.status_code in (409, 422):
+            # Do not disclose whether an account exists. The user can use the
+            # central SAGE login; KNOVA will link it after verified sign-in.
+            raise HTTPException(409, "A central SAGE account already exists")
+        if response.status_code not in (200, 201):
+            raise HTTPException(502, "SAGE could not create the shared account")
+
+        try:
+            central_user_id = UUID(response.json()["id"])
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(502, "SAGE returned an invalid account response")
+
+        email_setup_sent = False
+        redirect_to = f"{frontend_url}/reset-password"
+        recovery_url = f"{supabase_url}/auth/v1/recover?redirect_to={quote(redirect_to, safe='')}"
+        recovery_headers = {
+            "apikey": publishable_key,
+            "Authorization": f"Bearer {publishable_key}",
+            "Content-Type": "application/json",
+        }
+        try:
+            recovery = await client.post(
+                recovery_url,
+                headers=recovery_headers,
+                json={"email": email},
+            )
+            email_setup_sent = recovery.status_code in (200, 201, 204)
+        except httpx.HTTPError:
+            email_setup_sent = False
+
+    if data.knova_role == "student":
+        _ensure_sage_student_profile(db, central_user_id, email, data.full_name)
+
+    return {
+        "central_user_id": str(central_user_id),
+        "password_setup_email_sent": email_setup_sent,
+    }
