@@ -129,10 +129,13 @@ def school_cards(db: Session = Depends(get_authenticated_db)):
 @router.patch("/identity/cards/{card_id}/status")
 def card_status(card_id: UUID, body: StatusRequest, db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
-    found=db.execute(text("SELECT id FROM public.reads_id_cards WHERE id=:id AND institution_id=:school FOR UPDATE"),{"id":card_id,"school":admin.institution_id}).first()
+    found=db.execute(text("SELECT id,status FROM public.reads_id_cards WHERE id=:id AND institution_id=:school FOR UPDATE"),{"id":card_id,"school":admin.institution_id}).mappings().first()
     if not found: raise HTTPException(404,"Card not found in this school.")
-    revoked="now()" if body.status=="revoked" else "NULL"
-    db.execute(text(f"UPDATE public.reads_id_cards SET status=:status,revoked_at={revoked} WHERE id=:id AND institution_id=:school"),{"status":body.status,"id":card_id,"school":admin.institution_id})
+    if found["status"] == "revoked" and body.status != "revoked":
+        raise HTTPException(409,"A revoked card cannot be reactivated. Issue a replacement card.")
+    db.execute(text("""UPDATE public.reads_id_cards
+      SET status=:status, revoked_at=CASE WHEN :status='revoked' THEN now() WHEN :status='active' THEN NULL ELSE revoked_at END
+      WHERE id=:id AND institution_id=:school"""),{"status":body.status,"id":card_id,"school":admin.institution_id})
     db.execute(text("""INSERT INTO public.reads_id_card_events(card_id,institution_id,actor_auth_user_id,event_type)
       VALUES(:id,:school,:actor,:event)"""),{"id":card_id,"school":admin.institution_id,"actor":admin.auth_user_id,"event":{"active":"reactivated","suspended":"suspended","revoked":"revoked"}[body.status]})
     db.commit()
