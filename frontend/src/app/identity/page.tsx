@@ -29,9 +29,9 @@ export default function MyReadsIdentityPage() {
   },[]);
   useEffect(()=>{void load();},[load]);
 
-  async function savePin(){
+  async async function savePin(){
     setError("");setNotice("");
-    if(!/^\\d{6,12}$/.test(pin)){setError("PIN must contain 6 to 12 digits.");return;}
+    if(!/^\d{6,12}$/.test(pin)){setError("PIN must contain 6 to 12 digits.");return;}
     if(pin!==confirmPin){setError("The PIN entries do not match.");return;}
     setBusy(true);
     try{
@@ -58,8 +58,8 @@ export default function MyReadsIdentityPage() {
         <h2 style={heading}><KeyRound size={19}/> {identity?.pin_configured?"Change your PIN":"Set your PIN"}</h2>
         <p style={muted}>Use 6–12 digits. Your PIN is stored as a secure one-way hash; it is never shown to staff during verification.</p>
         <div style={fields}>
-          <label style={field}>New PIN<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={pin} onChange={e=>setPin(e.target.value.replace(/\\D/g,""))} style={input} placeholder="6–12 digits"/></label>
-          <label style={field}>Confirm PIN<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={confirmPin} onChange={e=>setConfirmPin(e.target.value.replace(/\\D/g,""))} style={input} placeholder="Enter it again"/></label>
+          <label style={field}>New PIN<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,""))} style={input} placeholder="6–12 digits"/></label>
+          <label style={field}>Confirm PIN<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={confirmPin} onChange={e=>setConfirmPin(e.target.value.replace(/\D/g,""))} style={input} placeholder="Enter it again"/></label>
         </div>
         <button type="button" disabled={busy||pin.length<6||confirmPin.length<6} onClick={()=>void savePin()} style={primary}>{busy?"Saving…":identity?.pin_configured?"Update PIN":"Set PIN"}</button>
       </section>
