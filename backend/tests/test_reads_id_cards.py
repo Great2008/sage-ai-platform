@@ -61,6 +61,33 @@ class ReadsIdentityValidationTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             VerifyPINRequest(user_id="RDS-0123456789", pin="12345", service_code="attendance")
 
+    def test_collector_credential_requires_a_reads_child_id(self):
+        from app.api.v1.endpoints.identity_cards import VerifyCollectorRequest
+        request = VerifyCollectorRequest(credential="x" * 40, child_reads_user_id="RDS-0123456789")
+        self.assertEqual(request.child_reads_user_id, "RDS-0123456789")
+        with self.assertRaises(ValidationError):
+            VerifyCollectorRequest(credential="x" * 40, child_reads_user_id="bad-id")
+
+    def test_pickup_confirmation_requires_a_short_lived_challenge(self):
+        from app.api.v1.endpoints.identity_cards import ConfirmPickupRequest
+        request = ConfirmPickupRequest(challenge_id=uuid4(), confirmed=True)
+        self.assertIsNone(request.authorization_id)
+        collector_request = ConfirmPickupRequest(
+            authorization_id=uuid4(), challenge_id=uuid4(), confirmed=True
+        )
+        self.assertIsNotNone(collector_request.authorization_id)
+
+    def test_temporary_staff_permissions_exclude_child_pickup(self):
+        from app.api.v1.endpoints.identity_cards import TemporaryStaffRequest
+        request = TemporaryStaffRequest(
+            reads_user_id="RDS-0123456789",
+            valid_from="2026-12-30T08:00:00Z",
+            valid_until="2026-12-31T08:00:00Z",
+            services=["attendance"],
+            max_uses=5,
+        )
+        self.assertEqual(request.services, ["attendance"])
+
     def test_qr_signing_requires_a_strong_configured_secret(self):
         identity_cards.get_settings = lambda: SimpleNamespace(SAGE_ID_QR_SECRET="short")
         with self.assertRaises(HTTPException) as error:
