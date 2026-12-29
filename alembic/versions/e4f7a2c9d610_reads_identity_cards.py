@@ -81,6 +81,7 @@ def upgrade() -> None:
         institution_id uuid NOT NULL REFERENCES public.institutions(id),
         category varchar(24) NOT NULL CHECK (category IN ('temporary_staff','child_collector')),
         subject_auth_user_id uuid,
+        subject_name varchar(200),
         child_auth_user_id uuid,
         credential_hash text NOT NULL UNIQUE,
         permissions jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -93,7 +94,7 @@ def upgrade() -> None:
         created_at timestamptz NOT NULL DEFAULT now(),
         revoked_at timestamptz,
         CHECK (valid_until > valid_from),
-        CHECK ((category = 'temporary_staff' AND subject_auth_user_id IS NOT NULL AND child_auth_user_id IS NULL)
+        CHECK ((category = 'temporary_staff' AND subject_name IS NOT NULL AND length(btrim(subject_name)) BETWEEN 2 AND 200 AND child_auth_user_id IS NULL)
             OR (category = 'child_collector' AND subject_auth_user_id IS NOT NULL AND child_auth_user_id IS NOT NULL))
     );
     CREATE INDEX reads_temporary_credentials_school_idx
