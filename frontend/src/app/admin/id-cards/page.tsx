@@ -22,7 +22,7 @@ export default function IdCardsPage() {
   const [cards,setCards]=useState<Card[]>([]);
   const [services,setServices]=useState<Service[]>([]);
   const [collectorRequests,setCollectorRequests]=useState<CollectorRequest[]>([]);
-  const [tempStaffName,setTempReadsId]=useState("");
+  const [tempStaffName,setTempStaffName]=useState("");
   const [tempUntil,setTempUntil]=useState("");
   const [tempServices,setTempServices]=useState<string[]>(["attendance"]);
   const [tempMaxUses,setTempMaxUses]=useState("unlimited");
