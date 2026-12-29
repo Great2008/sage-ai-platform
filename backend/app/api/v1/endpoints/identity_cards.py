@@ -28,6 +28,11 @@ class ServiceRequest(BaseModel):
     enabled: bool
     policy: dict = Field(default_factory=dict)
 
+class VerifyQRRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    qr_token: str = Field(min_length=40, max_length=200)
+    service_code: str = Field(pattern=r"^(attendance|library|examinations|facilities|learning_resources|school_activities|child_pickup)$")
+
 class StatusRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: str = Field(pattern=r"^(active|suspended|revoked)$")
@@ -100,7 +105,7 @@ def digital_cards(db: Session = Depends(get_authenticated_db)):
 @router.post("/identity/cards",status_code=status.HTTP_201_CREATED)
 def issue_card(body: IssueCardRequest, db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
-    target=db.query(User).filter(User.auth_user_id==body.auth_user_id,User.institution_id==admin.institution_id,User.role==body.category,User.is_active.is_(True)).one_or_none()
+    target=db.query(User).filter(User.auth_user_id==body.auth_user_id,User.institution_id==admin.institution_id,User.role==('teacher' if body.category=='staff' else body.category),User.is_active.is_(True)).one_or_none()
     if not target: raise HTTPException(404,"Active student or staff account not found in this school.")
     if body.expires_at and body.expires_at<=datetime.now(timezone.utc): raise HTTPException(422,"Expiry must be in the future.")
     identity=ensure_identity(db,target.auth_user_id)
@@ -149,3 +154,52 @@ def set_service(body: ServiceRequest, db: Session = Depends(get_authenticated_db
       {"school":admin.institution_id,"service":body.service_code,"audience":body.audience,"enabled":body.enabled,"policy":json.dumps(body.policy),"actor":admin.auth_user_id})
     db.commit()
     return {"service_code":body.service_code,"audience":body.audience,"enabled":body.enabled,"policy":body.policy}
+
+def decode_qr_token(token: str) -> UUID:
+    try:
+        card_text, signature_text = token.split(".", 1)
+        card_id = UUID(card_text)
+        secret = get_settings().SAGE_ID_QR_SECRET
+        if not secret or len(secret) < 32:
+            raise ValueError("QR signing is not configured")
+        expected = hmac.new(secret.encode(), str(card_id).encode(), hashlib.sha256).digest()
+        supplied = base64.urlsafe_b64decode(signature_text + "=" * (-len(signature_text) % 4))
+        if not hmac.compare_digest(expected, supplied):
+            raise ValueError("Invalid QR signature")
+        return card_id
+    except (ValueError, TypeError):
+        raise HTTPException(401, "Invalid ID card QR credential.")
+
+@router.post("/identity/verify-qr")
+def verify_card_qr(body: VerifyQRRequest, db: Session = Depends(get_authenticated_db)):
+    staff = actor_for(db, ("institution_admin", "teacher"))
+    card_id = decode_qr_token(body.qr_token)
+    card = db.execute(text("""SELECT id,category,status,expires_at,institution_id
+        FROM public.reads_id_cards WHERE id=:id AND institution_id=:school"""),
+        {"id":card_id,"school":staff.institution_id}).mappings().first()
+    if not card or card["status"] != "active" or (card["expires_at"] and card["expires_at"] <= datetime.now(timezone.utc)):
+        db.execute(text("""INSERT INTO public.reads_id_card_events
+          (card_id,institution_id,actor_auth_user_id,event_type,service_code,outcome)
+          VALUES(:card,:school,:actor,'service_denied',:service,'denied')"""),
+          {"card":card_id if card else None,"school":staff.institution_id,"actor":staff.auth_user_id,"service":body.service_code})
+        db.commit()
+        raise HTTPException(403, "This ID card is not active or is not valid for this school.")
+    if body.service_code == "child_pickup":
+        raise HTTPException(409, "Child pickup verification will be enabled after guardian-authorisation integration is complete.")
+    enabled = db.execute(text("""SELECT enabled FROM public.reads_school_service_permissions
+        WHERE institution_id=:school AND service_code=:service AND audience=:audience"""),
+        {"school":staff.institution_id,"service":body.service_code,"audience":card["category"]}).scalar()
+    if not enabled:
+        db.execute(text("""INSERT INTO public.reads_id_card_events
+          (card_id,institution_id,actor_auth_user_id,event_type,service_code,outcome)
+          VALUES(:card,:school,:actor,'service_denied',:service,'denied')"""),
+          {"card":card_id,"school":staff.institution_id,"actor":staff.auth_user_id,"service":body.service_code})
+        db.commit()
+        raise HTTPException(403, "This school has not authorised this card for the selected service.")
+    db.execute(text("""INSERT INTO public.reads_id_card_events
+      (card_id,institution_id,actor_auth_user_id,event_type,service_code,outcome)
+      VALUES(:card,:school,:actor,'verified',:service,'success')"""),
+      {"card":card_id,"school":staff.institution_id,"actor":staff.auth_user_id,"service":body.service_code})
+    db.commit()
+    return {"verified":True,"category":card["category"],"service_code":body.service_code,
+            "school_id":str(staff.institution_id),"card_status":"active"}
