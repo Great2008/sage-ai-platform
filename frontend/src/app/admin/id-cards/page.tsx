@@ -69,7 +69,7 @@ export default function IdCardsPage() {
   async function verifyCardless(){
     setBusy(true);setError("");setNotice("");setVerification(null);
     try{
-      const result=await sageApiFetch<{verified:boolean;full_name:string;category:string;service_code:string}>("/api/v1/identity/verify-pin",{
+      const result=await sageApiFetch<{verified:boolean;full_name:string;category:string;service_code:string;children?:{user_id:string;full_name:string;reads_user_id:string|null}[]}>("/api/v1/identity/verify-pin",{
         method:"POST",body:JSON.stringify({user_id:verifyUserId.trim().toUpperCase(),pin:verifyPin,service_code:verifyService}),
       });
       setVerification(result);setVerifyPin("");setVerifyUserId("");
@@ -116,7 +116,9 @@ export default function IdCardsPage() {
             <label style={field}>Service<select value={verifyService} onChange={e=>setVerifyService(e.target.value)} style={input}>{SERVICES.filter(([code])=>code!=="child_pickup").map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label>
           </div>
           <button type="button" disabled={busy||!verifyUserId.trim()||verifyPin.length<6} onClick={()=>void verifyCardless()} style={primary}>{busy?"Verifying…":"Verify identity"}</button>
-          {verification&&<div role="status" style={{marginTop:14,padding:13,background:"#edf7f0",borderRadius:10,color:"#176b40"}}><strong>Identity verified</strong><p style={{margin:"5px 0 0"}}>{verification.full_name} · {verification.category} · {verification.service_code}</p></div>}
+          {verification&&<div role="status" style={{marginTop:14,padding:13,background:"#edf7f0",borderRadius:10,color:"#176b40"}}><strong>Identity verified</strong><p style={{margin:"5px 0 0"}}>{verification.full_name} · {verification.category} · {verification.service_code}</p>
+            {verification.category==="parent"&&<div style={{marginTop:10}}><strong>Children authorised at this school</strong>{verification.children?.length?verification.children.map(child=><p key={child.user_id} style={{margin:"6px 0"}}>{child.full_name}{child.reads_user_id?" · "+child.reads_user_id:""}</p>):<p>No active child links were found for this school.</p>}</div>}
+          </div>}
         </section>
 
         <section style={panel}>
