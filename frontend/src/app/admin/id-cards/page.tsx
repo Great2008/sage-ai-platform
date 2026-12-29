@@ -168,7 +168,7 @@ export default function IdCardsPage() {
           <h2 style={heading}>Temporary staff credentials</h2>
           <p style={muted}>Issue a temporary credential to a visitor or temporary staff member without creating a permanent account. Access is restricted to selected services, expiry and optional use limits.</p>
           <div style={fields}>
-            <label style={field}>Staff READS User ID<input style={input} value={tempStaffName} onChange={e=>setTempReadsId(e.target.value.toUpperCase())} placeholder="RDS-XXXXXXXXXX"/></label>
+            <label style={field}>Temporary staff full name<input style={input} value={tempStaffName} onChange={e=>setTempStaffName(e.target.value)} placeholder="Enter full name"/></label>
             <label style={field}>Valid until<input type="datetime-local" style={input} value={tempUntil} onChange={e=>setTempUntil(e.target.value)}/></label>
             <label style={field}>Maximum uses<select style={input} value={tempMaxUses} onChange={e=>setTempMaxUses(e.target.value)}><option value="unlimited">Unlimited until expiry</option>{[1,5,10,20,50,100].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
           </div>
