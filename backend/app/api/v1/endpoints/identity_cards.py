@@ -54,6 +54,7 @@ class VerifyCollectorRequest(BaseModel):
 class ConfirmPickupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     authorization_id: UUID
+    challenge_id: UUID
     child_user_id: UUID
     confirmed: bool
 
@@ -321,7 +322,15 @@ def verify_collector(body: VerifyCollectorRequest, db: Session = Depends(get_aut
                               "child":body.child_user_id}).mappings().first()
     if not row:
         raise HTTPException(403,"This collector credential is invalid, expired, exhausted or not authorised for this child.")
+    challenge_id = UUID(bytes=secrets.token_bytes(16), version=4)
+    db.execute(text("""INSERT INTO public.reads_pickup_verification_challenges
+        (id,authorization_id,institution_id,child_auth_user_id,actor_auth_user_id,expires_at)
+        VALUES(:id,:authorization,:school,:child,:actor,now()+interval '2 minutes')"""),
+        {"id":challenge_id,"authorization":row["id"],"school":staff.institution_id,
+         "child":body.child_user_id,"actor":staff.auth_user_id})
+    db.commit()
     return {"verified":True,"authorization_id":str(row["id"]),
+        "challenge_id":str(challenge_id),
         "collector_name":row["collector_name"] or "Authorised collector",
         "child_user_id":str(row["child_auth_user_id"]),
         "child_name":row["child_name"] or "Student",
@@ -334,6 +343,16 @@ def confirm_pickup(body: ConfirmPickupRequest, db: Session = Depends(get_authent
     staff = actor_for(db,("institution_admin","teacher"))
     if not body.confirmed:
         raise HTTPException(422,"Staff confirmation is required to complete child handover.")
+    challenge = db.execute(text("""UPDATE public.reads_pickup_verification_challenges
+        SET consumed_at=now()
+        WHERE id=:challenge AND authorization_id=:authorization
+          AND institution_id=:school AND actor_auth_user_id=:actor
+          AND child_auth_user_id=:child AND consumed_at IS NULL AND expires_at>now()
+        RETURNING id"""), {"challenge":body.challenge_id,"authorization":body.authorization_id,
+        "school":staff.institution_id,"actor":staff.auth_user_id,
+        "child":body.child_user_id}).first()
+    if not challenge:
+        raise HTTPException(409,"The pickup verification expired or has already been used. Verify the collector again.")
     row = db.execute(text("""UPDATE public.reads_guardian_collector_authorizations
         SET uses=uses+1,
             status=CASE WHEN uses+1>=max_uses THEN 'exhausted' ELSE status END
