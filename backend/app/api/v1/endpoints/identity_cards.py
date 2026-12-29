@@ -53,7 +53,7 @@ class VerifyCollectorRequest(BaseModel):
 
 class ConfirmPickupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    authorization_id: UUID
+    authorization_id: UUID | None = None
     challenge_id: UUID
     confirmed: bool
 
@@ -251,8 +251,20 @@ def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authentica
             WHERE ga.guardian_auth_user_id=:guardian AND ga.institution_id=:school AND ga.status='active'
             ORDER BY u.full_name"""),
             {"guardian": row["auth_user_id"], "school": admin.institution_id}).mappings().all()
-        children = [{"user_id":str(x["child_auth_user_id"]),"full_name":x["full_name"] or "Student",
-                     "reads_user_id":x["reads_user_id"]} for x in child_rows]
+        for child in child_rows:
+            challenge_id = None
+            if body.service_code == "child_pickup":
+                challenge_id = UUID(bytes=secrets.token_bytes(16), version=4)
+                db.execute(text("""INSERT INTO public.reads_pickup_verification_challenges
+                    (id,guardian_auth_user_id,institution_id,child_auth_user_id,actor_auth_user_id,expires_at)
+                    VALUES(:id,:guardian,:school,:child,:actor,now()+interval '2 minutes')"""),
+                    {"id":challenge_id,"guardian":row["auth_user_id"],"school":admin.institution_id,
+                     "child":child["child_auth_user_id"],"actor":admin.auth_user_id})
+            children.append({"user_id":str(child["child_auth_user_id"]),
+                "full_name":child["full_name"] or "Student","reads_user_id":child["reads_user_id"],
+                "pickup_challenge_id":str(challenge_id) if challenge_id else None})
+        if body.service_code == "child_pickup":
+            db.commit()
     return {"verified": True, "user_id": row["reads_user_id"],
             "full_name": row["full_name"], "category": category,
             "children": children, "service_code": body.service_code,
@@ -457,8 +469,20 @@ def verify_card_qr(body: VerifyQRRequest, db: Session = Depends(get_authenticate
             WHERE ga.guardian_auth_user_id=:guardian AND ga.institution_id=:school AND ga.status='active'
             ORDER BY u.full_name"""),
             {"guardian":card["auth_user_id"],"school":staff.institution_id}).mappings().all()
-        children = [{"user_id":str(x["child_auth_user_id"]),"full_name":x["full_name"] or "Student",
-                     "reads_user_id":x["reads_user_id"]} for x in child_rows]
+        for child in child_rows:
+            challenge_id = None
+            if body.service_code == "child_pickup":
+                challenge_id = UUID(bytes=secrets.token_bytes(16), version=4)
+                db.execute(text("""INSERT INTO public.reads_pickup_verification_challenges
+                    (id,guardian_auth_user_id,institution_id,child_auth_user_id,actor_auth_user_id,expires_at)
+                    VALUES(:id,:guardian,:school,:child,:actor,now()+interval '2 minutes')"""),
+                    {"id":challenge_id,"guardian":card["auth_user_id"],"school":staff.institution_id,
+                     "child":child["child_auth_user_id"],"actor":staff.auth_user_id})
+            children.append({"user_id":str(child["child_auth_user_id"]),
+                "full_name":child["full_name"] or "Student","reads_user_id":child["reads_user_id"],
+                "pickup_challenge_id":str(challenge_id) if challenge_id else None})
+        if body.service_code == "child_pickup":
+            db.commit()
     return {"verified":True,"category":card["category"],"children":children,
             "service_code":body.service_code,"school_id":str(staff.institution_id),
             "card_status":"active"}
