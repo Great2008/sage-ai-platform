@@ -50,6 +50,11 @@ class TemporaryStaffRequest(BaseModel):
     max_uses: int | None = Field(default=None, ge=1, le=500)
 
 
+class TemporaryCredentialStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str = Field(pattern=r"^revoked$")
+
+
 class VerifyTemporaryStaffRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     credential: str = Field(min_length=32, max_length=200)
@@ -352,6 +357,36 @@ def issue_temporary_staff(body: TemporaryStaffRequest, db: Session = Depends(get
     return {"credential_id":str(row["id"]),"temporary_staff_name":body.staff_name.strip(),
         "credential":credential,"valid_until":row["valid_until"],
         "services":body.services,"max_uses":body.max_uses}
+
+
+@router.get("/identity/temporary-staff")
+def list_temporary_staff_credentials(db: Session = Depends(get_authenticated_db)):
+    admin = actor_for(db)
+    rows = db.execute(text("""SELECT id,subject_name,valid_from,valid_until,max_uses,uses,status,permissions,created_at
+        FROM public.reads_temporary_credentials
+        WHERE institution_id=:school AND category='temporary_staff'
+        ORDER BY created_at DESC LIMIT 200"""), {"school":admin.institution_id}).mappings().all()
+    return {"credentials":[{**dict(row),"id":str(row["id"])} for row in rows]}
+
+
+@router.patch("/identity/temporary-staff/{credential_id}")
+def revoke_temporary_staff_credential(credential_id: UUID, body: TemporaryCredentialStatusRequest,
+                                      db: Session = Depends(get_authenticated_db)):
+    admin = actor_for(db)
+    row = db.execute(text("""UPDATE public.reads_temporary_credentials
+        SET status='revoked',revoked_at=now()
+        WHERE id=:id AND institution_id=:school AND category='temporary_staff' AND status='active'
+        RETURNING id,subject_name"""), {"id":credential_id,"school":admin.institution_id}).mappings().first()
+    if not row:
+        raise HTTPException(404,"Active temporary staff credential not found.")
+    db.execute(text("""INSERT INTO public.reads_id_card_events
+        (institution_id,actor_auth_user_id,event_type,details)
+        VALUES(:school,:actor,'revoked',jsonb_build_object('credential_type','temporary_staff',
+          'credential_id',:id,'temporary_staff_name',:name))"""),
+        {"school":admin.institution_id,"actor":admin.auth_user_id,
+         "id":str(row["id"]),"name":row["subject_name"]})
+    db.commit()
+    return {"credential_id":str(row["id"]),"status":"revoked"}
 
 
 @router.post("/identity/verify-temporary-staff")
