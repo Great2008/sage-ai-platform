@@ -26,6 +26,10 @@ export default function IdCardsPage() {
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [issuedQr,setIssuedQr]=useState("");
+  const [verifyUserId,setVerifyUserId]=useState("");
+  const [verifyPin,setVerifyPin]=useState("");
+  const [verifyService,setVerifyService]=useState("attendance");
+  const [verification,setVerification]=useState<{full_name:string;category:string;service_code:string}|null>(null);
 
   const load=useCallback(async()=>{
     setError("");
@@ -50,7 +54,7 @@ export default function IdCardsPage() {
       const result=await sageApiFetch<{card:{card_number:string};qr_token:string}>("/api/v1/identity/cards",{
         method:"POST",body:JSON.stringify({user_id:memberId,category}),
       });
-      setIssuedQr(result.qr_token);setNotice("ID card issued. Save or print the QR credential now; the digital portal will also display the active QR.");
+      setIssuedQr(result.qr_token);setNotice("ID card issued. Save or print the QR credential now. Digital ID presentation in the student/staff portals is still being completed.");
       setMemberId("");await load();
     } catch(e){setError(e instanceof Error?e.message:"Could not issue card.");}
     finally{setBusy(false);}
@@ -62,6 +66,17 @@ export default function IdCardsPage() {
     catch(e){setError(e instanceof Error?e.message:"Could not update card.");}
     finally{setBusy(false);}
   }
+  async function verifyCardless(){
+    setBusy(true);setError("");setNotice("");setVerification(null);
+    try{
+      const result=await sageApiFetch<{verified:boolean;full_name:string;category:string;service_code:string}>("/api/v1/identity/verify-pin",{
+        method:"POST",body:JSON.stringify({user_id:verifyUserId.trim().toUpperCase(),pin:verifyPin,service_code:verifyService}),
+      });
+      setVerification(result);setVerifyPin("");setVerifyUserId("");
+    }catch(e){setError(e instanceof Error?e.message:"Could not verify READS identity.");}
+    finally{setBusy(false);}
+  }
+
   async function toggleService(service_code:string,audience:"student"|"staff"|"parent",enabled:boolean){
     setBusy(true);setError("");setNotice("");
     try{
@@ -90,6 +105,18 @@ export default function IdCardsPage() {
           </div>
           <button type="button" disabled={busy||!memberId} onClick={()=>void issue()} style={primary}>{busy?"Working…":"Issue ID card"}</button>
           {issuedQr&&<div style={{marginTop:14,padding:12,background:"#f7f4fa",borderRadius:10,overflowWrap:"anywhere"}}><strong>QR credential</strong><p style={{fontSize:12,color:"#51475b"}}>{issuedQr}</p><button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(issuedQr)}>Copy QR credential</button></div>}
+        </section>
+
+        <section style={panel}>
+          <h2 style={heading}>Cardless identity verification</h2>
+          <p style={muted}>When a student or staff member does not have their physical card, verify their READS User ID and PIN. The PIN is entered privately and is never displayed in the result. Child pickup is not available through this method.</p>
+          <div style={fields}>
+            <label style={field}>READS User ID<input autoComplete="off" value={verifyUserId} onChange={e=>setVerifyUserId(e.target.value.toUpperCase())} placeholder="RDS-XXXXXXXXXX" style={input}/></label>
+            <label style={field}>PIN<input type="password" inputMode="numeric" autoComplete="off" value={verifyPin} onChange={e=>setVerifyPin(e.target.value.replace(/\\D/g,"").slice(0,12))} placeholder="Enter 6–12 digit PIN" style={input}/></label>
+            <label style={field}>Service<select value={verifyService} onChange={e=>setVerifyService(e.target.value)} style={input}>{SERVICES.filter(([code])=>code!=="child_pickup").map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label>
+          </div>
+          <button type="button" disabled={busy||!verifyUserId.trim()||verifyPin.length<6} onClick={()=>void verifyCardless()} style={primary}>{busy?"Verifying…":"Verify identity"}</button>
+          {verification&&<div role="status" style={{marginTop:14,padding:13,background:"#edf7f0",borderRadius:10,color:"#176b40"}}><strong>Identity verified</strong><p style={{margin:"5px 0 0"}}>{verification.full_name} · {verification.category} · {verification.service_code}</p></div>}
         </section>
 
         <section style={panel}>
