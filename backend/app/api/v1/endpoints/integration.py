@@ -520,16 +520,23 @@ async def sync_guardian_identity(request: Request, db: Session = Depends(get_db)
                "guardian_link": link.guardian_link_ref})
         active_access.append({"child_user_id": str(link.child_auth_user_id), "institution_id": str(school)})
 
-    # Revoke stale mappings for this guardian only after the incoming snapshot was processed.
-    db.execute(text("""
-        UPDATE public.reads_guardian_school_access ga
-        SET status='revoked',updated_at=now()
-        WHERE ga.guardian_auth_user_id=:guardian AND ga.status='active'
-          AND NOT EXISTS (
-            SELECT 1 FROM public.knova_link_requests lr
-            WHERE lr.link_ref=ga.knova_link_ref AND lr.status='active'
-          )
-    """), {"guardian": data.central_user_id})
+    # Revoke stale mappings when either the guardian consent or school link is no longer active.
+    active_guardian_links = {link.guardian_link_ref for link in data.links}
+    existing_access = db.execute(text("""
+        SELECT id,guardian_link_ref,knova_link_ref
+        FROM public.reads_guardian_school_access
+        WHERE guardian_auth_user_id=:guardian AND status='active'
+    """), {"guardian": data.central_user_id}).mappings().all()
+    for access in existing_access:
+        school_link_active = db.execute(text("""
+            SELECT EXISTS(SELECT 1 FROM public.knova_link_requests
+              WHERE link_ref=:ref AND status='active')
+        """), {"ref": access["knova_link_ref"]}).scalar()
+        if access["guardian_link_ref"] not in active_guardian_links or not school_link_active:
+            db.execute(text("""
+                UPDATE public.reads_guardian_school_access
+                SET status='revoked',updated_at=now() WHERE id=:id
+            """), {"id": access["id"]})
     db.commit()
     return {
         "synced": True,
