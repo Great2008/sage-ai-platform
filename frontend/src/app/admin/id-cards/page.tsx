@@ -48,7 +48,7 @@ export default function IdCardsPage() {
     setBusy(true);setError("");setNotice("");setIssuedQr("");
     try {
       const result=await sageApiFetch<{card:{card_number:string};qr_token:string}>("/api/v1/identity/cards",{
-        method:"POST",body:JSON.stringify({auth_user_id:memberId,category}),
+        method:"POST",body:JSON.stringify({user_id:memberId,category}),
       });
       setIssuedQr(result.qr_token);setNotice("ID card issued. Save or print the QR credential now; the digital portal will also display the active QR.");
       setMemberId("");await load();
