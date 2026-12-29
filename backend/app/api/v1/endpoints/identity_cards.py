@@ -310,15 +310,16 @@ def verify_collector(body: VerifyCollectorRequest, db: Session = Depends(get_aut
     digest = hashlib.sha256(body.credential.encode()).hexdigest()
     row = db.execute(text("""SELECT a.id,a.child_auth_user_id,a.collector_auth_user_id,
         child.full_name AS child_name,collector.full_name AS collector_name,
-        a.valid_from,a.valid_until,a.uses,a.max_uses
+        child_identity.reads_user_id,a.valid_from,a.valid_until,a.uses,a.max_uses
         FROM public.reads_guardian_collector_authorizations a
+        JOIN public.reads_identity_credentials child_identity ON child_identity.auth_user_id=a.child_auth_user_id
         LEFT JOIN public.users child ON child.auth_user_id=a.child_auth_user_id
         LEFT JOIN public.users collector ON collector.auth_user_id=a.collector_auth_user_id
         WHERE a.credential_hash=:digest AND a.institution_id=:school
-          AND a.child_auth_user_id=:child AND a.status='active'
+          AND child_identity.reads_user_id=:child_reads_id AND a.status='active'
           AND a.valid_from<=now() AND a.valid_until>now() AND a.uses<a.max_uses
         FOR UPDATE OF a"""),{"digest":digest,"school":staff.institution_id,
-                              "child":body.child_user_id}).mappings().first()
+                              "child_reads_id":body.child_reads_user_id}).mappings().first()
     if not row:
         raise HTTPException(403,"This collector credential is invalid, expired, exhausted or not authorised for this child.")
     challenge_id = UUID(bytes=secrets.token_bytes(16), version=4)
@@ -332,6 +333,7 @@ def verify_collector(body: VerifyCollectorRequest, db: Session = Depends(get_aut
         "challenge_id":str(challenge_id),
         "collector_name":row["collector_name"] or "Authorised collector",
         "child_user_id":str(row["child_auth_user_id"]),
+        "child_reads_user_id":row["reads_user_id"],
         "child_name":row["child_name"] or "Student",
         "uses_remaining":row["max_uses"]-row["uses"],
         "valid_until":row["valid_until"],"handover_required":True}
