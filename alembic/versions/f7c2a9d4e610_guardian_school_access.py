@@ -155,7 +155,7 @@ def upgrade() -> None:
       END IF;
 
       INSERT INTO public.reads_identity_credentials(auth_user_id,reads_user_id)
-      VALUES(p_auth_user_id,'RDS-' || upper(encode(gen_random_bytes(5),'hex')))
+      VALUES(p_auth_user_id,'RDS-' || upper(substr(md5(random()::text || clock_timestamp()::text),1,10)))
       ON CONFLICT(auth_user_id) DO NOTHING;
       SELECT reads_user_id INTO v_reads_id FROM public.reads_identity_credentials
       WHERE auth_user_id=p_auth_user_id;
@@ -168,7 +168,7 @@ def upgrade() -> None:
       ORDER BY issued_at DESC LIMIT 1;
       IF v_card_id IS NULL THEN
         v_card_id := gen_random_uuid();
-        v_card_number := 'FAM-' || upper(encode(gen_random_bytes(6),'hex'));
+        v_card_number := 'FAM-' || upper(substr(md5(random()::text || clock_timestamp()::text),1,12));
         INSERT INTO public.reads_id_cards(id,auth_user_id,institution_id,category,card_number,created_by)
         VALUES(v_card_id,p_auth_user_id,NULL,'parent',v_card_number,p_auth_user_id);
       END IF;
