@@ -56,7 +56,8 @@ def upgrade() -> None:
 
     CREATE TABLE public.reads_pickup_verification_challenges (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      authorization_id uuid NOT NULL REFERENCES public.reads_guardian_collector_authorizations(id) ON DELETE RESTRICT,
+      authorization_id uuid REFERENCES public.reads_guardian_collector_authorizations(id) ON DELETE RESTRICT,
+      guardian_auth_user_id uuid,
       institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
       child_auth_user_id uuid NOT NULL,
       actor_auth_user_id uuid NOT NULL,
