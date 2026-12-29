@@ -147,6 +147,11 @@ def upgrade() -> None:
       FOR INSERT TO sage_app
       WITH CHECK (public.sage_can_manage_identity(auth_user_id));
 
+    CREATE POLICY reads_identity_school_admin_update ON public.reads_identity_credentials
+      FOR UPDATE TO sage_app
+      USING (public.sage_can_manage_identity(auth_user_id))
+      WITH CHECK (public.sage_can_manage_identity(auth_user_id));
+
     CREATE POLICY reads_cards_owner_select ON public.reads_id_cards
       FOR SELECT TO sage_app
       USING (auth_user_id::text = current_setting('sage.auth_user_id', true));
