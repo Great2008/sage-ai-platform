@@ -166,7 +166,7 @@ export default function IdCardsPage() {
 
         <section style={panel}>
           <h2 style={heading}>Temporary staff credentials</h2>
-          <p style={muted}>Issue a temporary credential to a visitor or temporary staff member without creating a permanent account. Access is restricted to selected services, expiry and optional use limits.</p>
+          <p style={muted}>Issue a temporary credential only to a temporary staff member; no permanent READS account is required. Access is restricted to selected services, expiry and optional use limits.</p>
           <div style={fields}>
             <label style={field}>Temporary staff full name<input style={input} value={tempStaffName} onChange={e=>setTempStaffName(e.target.value)} placeholder="Enter full name"/></label>
             <label style={field}>Valid until<input type="datetime-local" style={input} value={tempUntil} onChange={e=>setTempUntil(e.target.value)}/></label>
