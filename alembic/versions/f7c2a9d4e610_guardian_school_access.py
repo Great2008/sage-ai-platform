@@ -112,6 +112,39 @@ def upgrade() -> None:
           AND is_active=true AND role='institution_admin'
       ));
 
+    CREATE FUNCTION public.sage_can_view_guardian_identity(target_auth_user_id uuid)
+    RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = public, pg_temp AS $sage$
+      SELECT EXISTS (
+        SELECT 1 FROM public.reads_guardian_school_access ga
+        JOIN public.users actor ON actor.institution_id=ga.institution_id
+        WHERE ga.guardian_auth_user_id=target_auth_user_id AND ga.status='active'
+          AND actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND actor.is_active=true AND actor.role IN ('institution_admin','teacher')
+      )
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_can_view_guardian_identity(uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_can_view_guardian_identity(uuid) TO sage_app;
+    CREATE POLICY sage_users_select_guardian_identity ON public.users
+      FOR SELECT TO sage_app USING (public.sage_can_view_guardian_identity(auth_user_id));
+
+    CREATE FUNCTION public.sage_can_view_collector_identity(target_auth_user_id uuid)
+    RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = public, pg_temp AS $sage$
+      SELECT EXISTS (
+        SELECT 1 FROM public.reads_guardian_collector_authorizations a
+        JOIN public.users actor ON actor.institution_id=a.institution_id
+        WHERE a.collector_auth_user_id=target_auth_user_id
+          AND a.status IN ('pending_school','active')
+          AND actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND actor.is_active=true AND actor.role IN ('institution_admin','teacher')
+      )
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_can_view_collector_identity(uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_can_view_collector_identity(uuid) TO sage_app;
+    CREATE POLICY sage_users_select_collector_identity ON public.users
+      FOR SELECT TO sage_app USING (public.sage_can_view_collector_identity(auth_user_id));
+
     CREATE FUNCTION public.sage_can_verify_identity(target_auth_user_id uuid)
     RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path = public, pg_temp AS $sage$
