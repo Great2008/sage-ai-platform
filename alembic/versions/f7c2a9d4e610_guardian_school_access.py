@@ -159,6 +159,8 @@ def upgrade() -> None:
     $sage$;
     REVOKE ALL ON FUNCTION public.sage_can_verify_identity(uuid) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION public.sage_can_verify_identity(uuid) TO sage_app;
+    CREATE POLICY sage_users_select_school_staff_identity ON public.users
+      FOR SELECT TO sage_app USING (public.sage_can_verify_identity(auth_user_id));
     CREATE POLICY reads_identity_school_staff_select
       ON public.reads_identity_credentials FOR SELECT TO sage_app
       USING (public.sage_can_verify_identity(auth_user_id));
