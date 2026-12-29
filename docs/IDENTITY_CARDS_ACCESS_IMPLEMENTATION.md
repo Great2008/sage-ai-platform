@@ -29,6 +29,15 @@
 
 ## Implementation sequence
 
+### Implemented in the current SAGE branch
+- Global READS User ID and PIN setup with rate-limited cardless verification.
+- Individual student/staff card issuance, digital QR credential retrieval, card status management and owner lost-card reporting.
+- Parent family-card provisioning through signed KNOVA guardian sync; one global parent identity/card can be authorised at multiple schools.
+- Parent QR or User ID + PIN verification, child-specific pickup challenges and staff-confirmed handover.
+- Parent-authorised temporary collector requests with school approval and limited-use credentials.
+- Named temporary staff credentials with service scopes, expiry and optional use limits.
+- School-scoped service permissions and audit records.
+
 ### Phase 1 — Identity and credential foundation (SAGE)
 - Add global identity account/User ID and PIN credential model.
 - Add school-scoped card records and card lifecycle.
@@ -40,7 +49,7 @@
 - Use KNOVA's verified guardian relationship and consent records as the source for parent-to-child authorisation.
 - Add signed server-to-server checks; do not trust client-supplied guardian/child relationships.
 - Support one parent identity/card across multiple participating schools without sharing school data between schools.
-- Expose the digital parent ID in the KNOVA guardian portal.
+- Synchronise verified guardian-to-child/school links from KNOVA into SAGE, provision one global parent READS User ID and family card, and expose the family card number in the KNOVA guardian portal.
 
 ### Phase 3 — Student and staff experiences
 - Automatically issue/associate student credentials after approved enrolment.
@@ -49,7 +58,7 @@
 - Add school-branded physical card rendering/printing and replacement workflows.
 
 ### Phase 4 — Temporary credentials and school services
-- Temporary staff cards with role permissions and expiry.
+- Named temporary staff credentials that do not require permanent READS accounts, with service permissions, expiry and optional use limits.
 - Parent-authorised child-collector credentials with child-specific limits and expiry.
 - Attendance, library, exam and other school-authorised service integrations.
 - Pickup verification and staff-confirmed handover workflow.
@@ -57,6 +66,6 @@
 ## Current architecture constraints found during repository audit
 
 - SAGE has institution, user, school roster, class/enrolment and staff-role foundations.
-- SAGE's current RLS/security blueprint explicitly identifies parent/guardian relationship policies as not yet implemented. Parent card issuance must therefore remain unavailable until the KNOVA relationship integration is verified.
+- Parent identity and family-card provisioning now depends on a signed SAGE–KNOVA guardian sync and active school-link records. A parent is not granted school access solely because a family card exists.
 - KNOVA holds verified guardian relationships in `guardian_links` and consent records. Those records, not client input or SAGE's legacy guardian name/phone fields, must drive parent-child permissions.
-- The SAGE branch for this work is `feat/identity-id-cards-access`.
+- The SAGE branch for this work is `feat/identity-id-cards-access`. It remains an unmerged pull request; production migrations and deployment have not been run.
