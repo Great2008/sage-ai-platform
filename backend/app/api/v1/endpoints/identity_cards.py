@@ -276,9 +276,16 @@ def decode_qr_token(token: str) -> UUID:
 def verify_card_qr(body: VerifyQRRequest, db: Session = Depends(get_authenticated_db)):
     staff = actor_for(db, ("institution_admin", "teacher"))
     card_id = decode_qr_token(body.qr_token)
-    card = db.execute(text("""SELECT id,category,status,expires_at,institution_id
-        FROM public.reads_id_cards WHERE id=:id AND institution_id=:school"""),
-        {"id":card_id,"school":staff.institution_id}).mappings().first()
+    card = db.execute(text("""SELECT id,auth_user_id,category,status,expires_at,institution_id
+        FROM public.reads_id_cards
+        WHERE id=:id AND (
+          institution_id=:school OR
+          (category='parent' AND institution_id IS NULL AND EXISTS (
+            SELECT 1 FROM public.reads_guardian_school_access ga
+            WHERE ga.guardian_auth_user_id=reads_id_cards.auth_user_id
+              AND ga.institution_id=:school AND ga.status='active'
+          ))
+        )"""), {"id":card_id,"school":staff.institution_id}).mappings().first()
     if not card or card["status"] != "active" or (card["expires_at"] and card["expires_at"] <= datetime.now(timezone.utc)):
         db.execute(text("""INSERT INTO public.reads_id_card_events
           (card_id,institution_id,actor_auth_user_id,event_type,service_code,outcome)
