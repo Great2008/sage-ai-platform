@@ -153,12 +153,6 @@ def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authentica
     admin = actor_for(db)  # restricted to school administrators until delegated verifier roles are defined
     if body.service_code == "child_pickup":
         raise HTTPException(409, "Child pickup requires guardian-authorised collector verification and staff handover.")
-    enabled = db.execute(text("""SELECT enabled FROM public.reads_school_service_permissions
-        WHERE institution_id=:school AND service_code=:service AND audience IN ('student','staff')
-        ORDER BY CASE audience WHEN 'student' THEN 1 ELSE 2 END LIMIT 1"""),
-        {"school": admin.institution_id, "service": body.service_code}).scalar()
-    if not enabled:
-        raise HTTPException(403, "This school has not enabled the selected service.")
     row = db.execute(text("""SELECT c.auth_user_id,c.reads_user_id,c.pin_hash,c.pin_failed_attempts,
         c.pin_locked_until,u.full_name,u.role
         FROM public.reads_identity_credentials c
@@ -169,6 +163,12 @@ def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authentica
         {"reads_id": body.user_id, "school": admin.institution_id}).mappings().first()
     if not row or not row["pin_hash"]:
         raise HTTPException(401, "READS User ID or PIN is incorrect.")
+    category = "staff" if row["role"] == "teacher" else "student"
+    enabled = db.execute(text("""SELECT enabled FROM public.reads_school_service_permissions
+        WHERE institution_id=:school AND service_code=:service AND audience=:audience"""),
+        {"school": admin.institution_id, "service": body.service_code, "audience": category}).scalar()
+    if not enabled:
+        raise HTTPException(403, "This school has not enabled the selected service.")
     now = datetime.now(timezone.utc)
     if row["pin_locked_until"] and row["pin_locked_until"] > now:
         raise HTTPException(429, "PIN verification is temporarily locked. Try again later.")
@@ -198,7 +198,6 @@ def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authentica
     db.execute(text("""UPDATE public.reads_identity_credentials
         SET pin_failed_attempts=0,pin_locked_until=NULL,updated_at=now()
         WHERE auth_user_id=:uid"""), {"uid": row["auth_user_id"]})
-    category = "staff" if row["role"] == "teacher" else "student"
     db.execute(text("""INSERT INTO public.reads_id_card_events
         (institution_id,actor_auth_user_id,event_type,service_code,outcome,details)
         VALUES(:school,:actor,'verified',:service,'success',
