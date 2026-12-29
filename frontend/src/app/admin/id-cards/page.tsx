@@ -36,7 +36,7 @@ export default function IdCardsPage() {
   const [verifyUserId,setVerifyUserId]=useState("");
   const [verifyPin,setVerifyPin]=useState("");
   const [verifyService,setVerifyService]=useState("attendance");
-  const [verification,setVerification]=useState<{full_name:string;category:string;service_code:string}|null>(null);
+  const [verification,setVerification]=useState<{full_name:string;category:string;service_code:string;children?:{user_id:string;full_name:string;reads_user_id:string|null}[]}|null>(null);
 
   const load=useCallback(async()=>{
     setError("");
