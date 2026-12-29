@@ -43,7 +43,7 @@ class VerifyQRRequest(BaseModel):
 
 class TemporaryStaffRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    reads_user_id: str = Field(pattern=r"^RDS-[A-F0-9]{10}$")
+    staff_name: str = Field(min_length=2, max_length=200)
     valid_from: datetime
     valid_until: datetime
     services: list[str] = Field(min_length=1, max_length=8)
@@ -331,30 +331,23 @@ def issue_temporary_staff(body: TemporaryStaffRequest, db: Session = Depends(get
     allowed = {"attendance","library","examinations","facilities","learning_resources","school_activities"}
     if not set(body.services).issubset(allowed):
         raise HTTPException(422,"One or more temporary staff services are not permitted.")
-    target = db.execute(text("""SELECT c.auth_user_id,u.full_name
-        FROM public.reads_identity_credentials c JOIN public.users u ON u.auth_user_id=c.auth_user_id
-        WHERE c.reads_user_id=:reads_id AND u.is_active=true
-          AND u.institution_id=:school AND u.role='teacher'"""),
-        {"reads_id":body.reads_user_id,"school":admin.institution_id}).mappings().first()
-    if not target:
-        raise HTTPException(404,"An active staff account in this school with that READS User ID was not found.")
     credential = secrets.token_urlsafe(32)
     digest = hashlib.sha256(credential.encode()).hexdigest()
     row = db.execute(text("""INSERT INTO public.reads_temporary_credentials
-        (institution_id,category,subject_auth_user_id,credential_hash,permissions,valid_from,valid_until,max_uses,created_by)
-        VALUES(:school,'temporary_staff',:subject,:digest,CAST(:permissions AS jsonb),:start,:end,:max_uses,:actor)
+        (institution_id,category,subject_name,credential_hash,permissions,valid_from,valid_until,max_uses,created_by)
+        VALUES(:school,'temporary_staff',:name,:digest,CAST(:permissions AS jsonb),:start,:end,:max_uses,:actor)
         RETURNING id,valid_until"""),
-        {"school":admin.institution_id,"subject":target["auth_user_id"],"digest":digest,
+        {"school":admin.institution_id,"name":body.staff_name.strip(),"digest":digest,
          "permissions":json.dumps({"services":body.services}),"start":body.valid_from,
          "end":body.valid_until,"max_uses":body.max_uses,"actor":admin.auth_user_id}).mappings().one()
     db.execute(text("""INSERT INTO public.reads_id_card_events
         (institution_id,actor_auth_user_id,event_type,details)
         VALUES(:school,:actor,'issued',jsonb_build_object('credential_type','temporary_staff',
-          'subject_auth_user_id',:subject,'services',CAST(:services AS jsonb)))"""),
+          'temporary_staff_name',:name,'services',CAST(:services AS jsonb)))"""),
         {"school":admin.institution_id,"actor":admin.auth_user_id,
-         "subject":str(target["auth_user_id"]),"services":json.dumps(body.services)})
+         "name":body.staff_name.strip(),"services":json.dumps(body.services)})
     db.commit()
-    return {"credential_id":str(row["id"]),"temporary_staff_name":target["full_name"],
+    return {"credential_id":str(row["id"]),"temporary_staff_name":body.staff_name.strip(),
         "credential":credential,"valid_until":row["valid_until"],
         "services":body.services,"max_uses":body.max_uses}
 
@@ -364,9 +357,8 @@ def verify_temporary_staff(body: VerifyTemporaryStaffRequest, db: Session = Depe
     staff = actor_for(db,("institution_admin","teacher"))
     digest = hashlib.sha256(body.credential.encode()).hexdigest()
     row = db.execute(text("""SELECT t.id,t.subject_auth_user_id,t.permissions,t.uses,t.max_uses,
-        t.valid_from,t.valid_until,t.status,u.full_name
+        t.valid_from,t.valid_until,t.status,t.subject_name AS full_name
         FROM public.reads_temporary_credentials t
-        JOIN public.users u ON u.auth_user_id=t.subject_auth_user_id
         WHERE t.credential_hash=:digest AND t.institution_id=:school
           AND t.category='temporary_staff' AND t.status='active'
           AND t.valid_from<=now() AND t.valid_until>now()
