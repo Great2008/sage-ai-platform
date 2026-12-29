@@ -359,10 +359,19 @@ def upgrade() -> None:
     REVOKE ALL ON FUNCTION public.sage_sync_guardian_identity(uuid,text,text,jsonb) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION public.sage_sync_guardian_identity(uuid,text,text,jsonb) TO sage_app;
 
-    CREATE POLICY reads_cards_owner_update
-      ON public.reads_id_cards FOR UPDATE TO sage_app
-      USING (auth_user_id::text=current_setting('sage.auth_user_id',true))
-      WITH CHECK (auth_user_id::text=current_setting('sage.auth_user_id',true));
+    CREATE FUNCTION public.sage_report_lost_card(target_card_id uuid)
+    RETURNS TABLE(out_card_id uuid,out_institution_id uuid,out_category text,out_card_number text)
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path = public, pg_temp AS $sage$
+      UPDATE public.reads_id_cards
+      SET status='revoked',revoked_at=now()
+      WHERE id=target_card_id
+        AND auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND status='active'
+      RETURNING id,institution_id,category::text,card_number
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_report_lost_card(uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_report_lost_card(uuid) TO sage_app;
 
     CREATE POLICY reads_cards_parent_school_staff_select
       ON public.reads_id_cards FOR SELECT TO sage_app
