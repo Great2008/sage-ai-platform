@@ -487,3 +487,58 @@ async def sync_guardian_identity(request: Request, db: Session = Depends(get_db)
         "family_card_id": str(result["out_card_id"]),
         "active_school_links": len(data.links),
     }
+
+
+class GuardianCollectorRequestPayload(BaseModel):
+    central_user_id: UUID
+    email: str = Field(min_length=3, max_length=254)
+    child_auth_user_id: UUID
+    school_link_ref: UUID
+    collector_reads_user_id: str = Field(pattern=r"^RDS-[A-F0-9]{10}$")
+    valid_from: datetime
+    valid_until: datetime
+    max_uses: int = Field(default=1, ge=1, le=20)
+
+
+@router.post("/guardian-collector-request")
+async def request_guardian_collector(request: Request, db: Session = Depends(get_db)):
+    raw_body = await request.body()
+    _verify_knova_identity_request(request, raw_body, "knova.guardian.collector.request")
+    data = parse(GuardianCollectorRequestPayload, raw_body)
+    email = data.email.strip().casefold()
+    await _verify_central_sage_user(data.central_user_id, email)
+    raw_credential = secrets.token_urlsafe(32)
+    credential_hash = hashlib.sha256(raw_credential.encode()).hexdigest()
+    try:
+        result = db.execute(text("""
+            SELECT * FROM public.sage_request_guardian_collector(
+              :guardian,:child,:school_link,:collector,:credential_hash,
+              :valid_from,:valid_until,:max_uses
+            )
+        """), {
+            "guardian": data.central_user_id,
+            "child": data.child_auth_user_id,
+            "school_link": data.school_link_ref,
+            "collector": data.collector_reads_user_id,
+            "credential_hash": credential_hash,
+            "valid_from": data.valid_from,
+            "valid_until": data.valid_until,
+            "max_uses": data.max_uses,
+        }).mappings().one()
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        code = getattr(getattr(error, "orig", None), "sqlstate", None)
+        if code == "42501":
+            raise HTTPException(403, "You are not authorised for this child at the selected school")
+        if code == "22023":
+            raise HTTPException(422, "Collector identity or authorisation period is invalid")
+        raise
+    return {
+        "requested": True,
+        "authorization_id": str(result["out_authorization_id"]),
+        "institution_id": str(result["out_institution_id"]),
+        "collector_credential": raw_credential,
+        "status": "pending_school",
+        "message": "The school must approve this temporary collector credential before it can be used.",
+    }
