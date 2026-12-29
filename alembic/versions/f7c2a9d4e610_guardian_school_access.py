@@ -284,6 +284,13 @@ def upgrade() -> None:
         SELECT institution_id INTO v_school FROM public.knova_link_requests
         WHERE link_ref=v_school_link AND status='active';
         IF v_school IS NOT NULL THEN
+          UPDATE public.users SET institution_id=v_school
+          WHERE auth_user_id=(v_item->>'child_auth_user_id')::uuid
+            AND role='student' AND is_active=true;
+          UPDATE public.reads_id_cards SET status='revoked',revoked_at=now()
+          WHERE auth_user_id=(v_item->>'child_auth_user_id')::uuid
+            AND category='student' AND institution_id IS DISTINCT FROM v_school
+            AND status='active';
           INSERT INTO public.reads_guardian_school_access
             (guardian_auth_user_id,child_auth_user_id,institution_id,knova_link_ref,guardian_link_ref,status,verified_at,updated_at)
           VALUES(p_auth_user_id,(v_item->>'child_auth_user_id')::uuid,v_school,v_school_link,v_guardian_link,'active',now(),now())
