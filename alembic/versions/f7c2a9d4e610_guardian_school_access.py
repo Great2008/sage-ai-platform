@@ -359,6 +359,11 @@ def upgrade() -> None:
     REVOKE ALL ON FUNCTION public.sage_sync_guardian_identity(uuid,text,text,jsonb) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION public.sage_sync_guardian_identity(uuid,text,text,jsonb) TO sage_app;
 
+    CREATE POLICY reads_cards_owner_update
+      ON public.reads_id_cards FOR UPDATE TO sage_app
+      USING (auth_user_id::text=current_setting('sage.auth_user_id',true))
+      WITH CHECK (auth_user_id::text=current_setting('sage.auth_user_id',true));
+
     CREATE POLICY reads_cards_parent_school_staff_select
       ON public.reads_id_cards FOR SELECT TO sage_app
       USING (category='parent' AND institution_id IS NULL AND EXISTS (
