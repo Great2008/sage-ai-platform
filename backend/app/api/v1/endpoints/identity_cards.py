@@ -1,0 +1,151 @@
+import base64, hashlib, hmac, json, secrets
+from datetime import datetime, timezone
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from app.core.config import get_settings
+from app.core.security import get_authenticated_db
+from app.models.identity import Institution, User
+
+router = APIRouter()
+
+class PinRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pin: str = Field(pattern=r"^\d{6,12}$")
+
+class IssueCardRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    auth_user_id: UUID
+    category: str = Field(pattern=r"^(student|staff)$")
+    expires_at: datetime | None = None
+
+class ServiceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    service_code: str = Field(pattern=r"^(attendance|library|examinations|facilities|learning_resources|school_activities|child_pickup)$")
+    audience: str = Field(pattern=r"^(parent|student|staff)$")
+    enabled: bool
+    policy: dict = Field(default_factory=dict)
+
+class StatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str = Field(pattern=r"^(active|suspended|revoked)$")
+
+def actor_for(db: Session, roles=("institution_admin",)) -> User:
+    try:
+        auth_id = UUID(str(db.info["sage_claims"]["sub"]))
+    except (KeyError, ValueError, TypeError):
+        raise HTTPException(401, "Authenticated identity unavailable.")
+    actor = db.query(User).filter(User.auth_user_id == auth_id).one_or_none()
+    if not actor or not actor.is_active or actor.role not in roles or not actor.institution_id:
+        raise HTTPException(403, "Not authorised for this school operation.")
+    school = db.query(Institution).filter(Institution.id == actor.institution_id, Institution.is_active.is_(True)).one_or_none()
+    if not school:
+        raise HTTPException(403, "School is inactive or unavailable.")
+    return actor
+
+def ensure_identity(db: Session, auth_id: UUID):
+    row = db.execute(text("SELECT reads_user_id, pin_set_at FROM public.reads_identity_credentials WHERE auth_user_id=:uid"), {"uid":auth_id}).mappings().first()
+    if row: return dict(row)
+    for _ in range(5):
+        reads_id = "RDS-" + secrets.token_hex(5).upper()
+        try:
+            db.execute(text("INSERT INTO public.reads_identity_credentials(auth_user_id,reads_user_id) VALUES(:uid,:rid) ON CONFLICT(auth_user_id) DO NOTHING"), {"uid":auth_id,"rid":reads_id})
+            db.commit()
+            break
+        except Exception:
+            db.rollback()
+    row = db.execute(text("SELECT reads_user_id, pin_set_at FROM public.reads_identity_credentials WHERE auth_user_id=:uid"), {"uid":auth_id}).mappings().first()
+    if not row: raise HTTPException(503, "Could not create READS identity.")
+    return dict(row)
+
+def qr_for(card_id: UUID):
+    secret = get_settings().SAGE_ID_QR_SECRET
+    if not secret or len(secret) < 32:
+        raise HTTPException(503, "ID card QR signing secret is not configured.")
+    raw = str(card_id)
+    sig = hmac.new(secret.encode(), raw.encode(), hashlib.sha256).digest()
+    return raw + "." + base64.urlsafe_b64encode(sig).decode().rstrip("=")
+
+def pin_hash(pin: str):
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return "scrypt$" + base64.urlsafe_b64encode(salt).decode() + "$" + base64.urlsafe_b64encode(digest).decode()
+
+@router.get("/identity/me")
+def identity_me(db: Session = Depends(get_authenticated_db)):
+    auth_id = UUID(str(db.info["sage_claims"]["sub"]))
+    item = ensure_identity(db, auth_id)
+    return {"user_id":item["reads_user_id"],"pin_configured":item["pin_set_at"] is not None}
+
+@router.put("/identity/me/pin")
+def identity_set_pin(body: PinRequest, db: Session = Depends(get_authenticated_db)):
+    auth_id = UUID(str(db.info["sage_claims"]["sub"]))
+    ensure_identity(db, auth_id)
+    db.execute(text("""UPDATE public.reads_identity_credentials SET pin_hash=:hash,
+      pin_failed_attempts=0,pin_locked_until=NULL,pin_set_at=now(),updated_at=now()
+      WHERE auth_user_id=:uid"""), {"hash":pin_hash(body.pin),"uid":auth_id})
+    db.commit()
+    return {"pin_configured":True}
+
+@router.get("/identity/me/cards")
+def digital_cards(db: Session = Depends(get_authenticated_db)):
+    auth_id = UUID(str(db.info["sage_claims"]["sub"]))
+    rows = db.execute(text("""SELECT id,institution_id,category,card_number,status,issued_at,expires_at
+      FROM public.reads_id_cards WHERE auth_user_id=:uid AND status='active'
+      AND (expires_at IS NULL OR expires_at>now()) ORDER BY issued_at DESC"""), {"uid":auth_id}).mappings().all()
+    return {"cards":[{**dict(r),"id":str(r["id"]),"institution_id":str(r["institution_id"]) if r["institution_id"] else None,"qr_token":qr_for(r["id"])} for r in rows]}
+
+@router.post("/identity/cards",status_code=status.HTTP_201_CREATED)
+def issue_card(body: IssueCardRequest, db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    target=db.query(User).filter(User.auth_user_id==body.auth_user_id,User.institution_id==admin.institution_id,User.role==body.category,User.is_active.is_(True)).one_or_none()
+    if not target: raise HTTPException(404,"Active student or staff account not found in this school.")
+    if body.expires_at and body.expires_at<=datetime.now(timezone.utc): raise HTTPException(422,"Expiry must be in the future.")
+    identity=ensure_identity(db,target.auth_user_id)
+    card_id=UUID(bytes=secrets.token_bytes(16),version=4)
+    number="ID-"+secrets.token_hex(6).upper()
+    db.execute(text("""INSERT INTO public.reads_id_cards(id,auth_user_id,institution_id,category,card_number,expires_at,created_by)
+      VALUES(:id,:uid,:school,:category,:number,:expiry,:actor)"""),{"id":card_id,"uid":target.auth_user_id,"school":admin.institution_id,"category":body.category,"number":number,"expiry":body.expires_at,"actor":admin.auth_user_id})
+    db.execute(text("""INSERT INTO public.reads_id_card_events(card_id,institution_id,actor_auth_user_id,event_type)
+      VALUES(:id,:school,:actor,'issued')"""),{"id":card_id,"school":admin.institution_id,"actor":admin.auth_user_id})
+    db.commit()
+    return {"card":{"id":str(card_id),"card_number":number,"user_id":identity["reads_user_id"],"category":body.category,"status":"active","expires_at":body.expires_at},"qr_token":qr_for(card_id)}
+
+@router.get("/identity/cards")
+def school_cards(db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    rows=db.execute(text("""SELECT c.id,c.auth_user_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,i.reads_user_id
+      FROM public.reads_id_cards c LEFT JOIN public.reads_identity_credentials i ON i.auth_user_id=c.auth_user_id
+      WHERE c.institution_id=:school ORDER BY c.issued_at DESC"""),{"school":admin.institution_id}).mappings().all()
+    return {"cards":[{**dict(r),"id":str(r["id"]),"auth_user_id":str(r["auth_user_id"])} for r in rows]}
+
+@router.patch("/identity/cards/{card_id}/status")
+def card_status(card_id: UUID, body: StatusRequest, db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    found=db.execute(text("SELECT id FROM public.reads_id_cards WHERE id=:id AND institution_id=:school FOR UPDATE"),{"id":card_id,"school":admin.institution_id}).first()
+    if not found: raise HTTPException(404,"Card not found in this school.")
+    revoked="now()" if body.status=="revoked" else "NULL"
+    db.execute(text(f"UPDATE public.reads_id_cards SET status=:status,revoked_at={revoked} WHERE id=:id AND institution_id=:school"),{"status":body.status,"id":card_id,"school":admin.institution_id})
+    db.execute(text("""INSERT INTO public.reads_id_card_events(card_id,institution_id,actor_auth_user_id,event_type)
+      VALUES(:id,:school,:actor,:event)"""),{"id":card_id,"school":admin.institution_id,"actor":admin.auth_user_id,"event":{"active":"reactivated","suspended":"suspended","revoked":"revoked"}[body.status]})
+    db.commit()
+    return {"card_id":str(card_id),"status":body.status}
+
+@router.get("/identity/services")
+def list_services(db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    rows=db.execute(text("""SELECT service_code,audience,enabled,policy,updated_at FROM public.reads_school_service_permissions
+      WHERE institution_id=:school ORDER BY service_code,audience"""),{"school":admin.institution_id}).mappings().all()
+    return {"services":[dict(r) for r in rows]}
+
+@router.put("/identity/services")
+def set_service(body: ServiceRequest, db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    db.execute(text("""INSERT INTO public.reads_school_service_permissions(institution_id,service_code,audience,enabled,policy,updated_by,updated_at)
+      VALUES(:school,:service,:audience,:enabled,CAST(:policy AS jsonb),:actor,now())
+      ON CONFLICT(institution_id,service_code,audience) DO UPDATE SET enabled=EXCLUDED.enabled,policy=EXCLUDED.policy,updated_by=EXCLUDED.updated_by,updated_at=now()"""),
+      {"school":admin.institution_id,"service":body.service_code,"audience":body.audience,"enabled":body.enabled,"policy":json.dumps(body.policy),"actor":admin.auth_user_id})
+    db.commit()
+    return {"service_code":body.service_code,"audience":body.audience,"enabled":body.enabled,"policy":body.policy}
