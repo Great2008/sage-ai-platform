@@ -54,12 +54,32 @@ def upgrade() -> None:
     CREATE INDEX reads_guardian_collector_school_idx
       ON public.reads_guardian_collector_authorizations(institution_id,status,valid_until);
 
+    CREATE TABLE public.reads_pickup_verification_challenges (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      authorization_id uuid NOT NULL REFERENCES public.reads_guardian_collector_authorizations(id) ON DELETE RESTRICT,
+      institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
+      child_auth_user_id uuid NOT NULL,
+      actor_auth_user_id uuid NOT NULL,
+      expires_at timestamptz NOT NULL,
+      consumed_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX reads_pickup_challenges_lookup
+      ON public.reads_pickup_verification_challenges(institution_id,actor_auth_user_id,expires_at);
+
     CREATE UNIQUE INDEX reads_parent_one_active_family_card
       ON public.reads_id_cards(auth_user_id)
       WHERE category='parent' AND institution_id IS NULL AND status='active';
 
     GRANT SELECT, INSERT, UPDATE ON public.reads_guardian_school_access TO sage_app;
     GRANT SELECT, INSERT, UPDATE ON public.reads_guardian_collector_authorizations TO sage_app;
+    GRANT SELECT, INSERT, UPDATE ON public.reads_pickup_verification_challenges TO sage_app;
+    ALTER TABLE public.reads_pickup_verification_challenges ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY reads_pickup_challenges_school_staff
+      ON public.reads_pickup_verification_challenges FOR ALL TO sage_app
+      USING (public.sage_can_access_school(institution_id))
+      WITH CHECK (public.sage_can_access_school(institution_id));
+
     ALTER TABLE public.reads_guardian_school_access ENABLE ROW LEVEL SECURITY;
     ALTER TABLE public.reads_guardian_collector_authorizations ENABLE ROW LEVEL SECURITY;
 
