@@ -22,6 +22,11 @@ export default function IdCardsPage() {
   const [cards,setCards]=useState<Card[]>([]);
   const [services,setServices]=useState<Service[]>([]);
   const [collectorRequests,setCollectorRequests]=useState<CollectorRequest[]>([]);
+  const [tempReadsId,setTempReadsId]=useState("");
+  const [tempUntil,setTempUntil]=useState("");
+  const [tempServices,setTempServices]=useState<string[]>(["attendance"]);
+  const [tempMaxUses,setTempMaxUses]=useState("unlimited");
+  const [tempCredential,setTempCredential]=useState("");
   const [category,setCategory]=useState<"student"|"staff">("student");
   const [memberId,setMemberId]=useState("");
   const [busy,setBusy]=useState(false);
@@ -80,6 +85,21 @@ export default function IdCardsPage() {
     finally{setBusy(false);}
   }
 
+  async function issueTemporaryStaff(){
+    setBusy(true);setError("");setNotice("");setTempCredential("");
+    try{
+      const result=await sageApiFetch<{credential:string;temporary_staff_name:string}>("/api/v1/identity/temporary-staff",{
+        method:"POST",body:JSON.stringify({reads_user_id:tempReadsId.trim().toUpperCase(),valid_from:new Date().toISOString(),valid_until:new Date(tempUntil).toISOString(),services:tempServices,max_uses:tempMaxUses==="unlimited"?null:Number(tempMaxUses)}),
+      });
+      setTempCredential(result.credential);setNotice("Temporary staff credential issued for "+result.temporary_staff_name+". Share it privately; it is shown once.");setTempReadsId("");
+    }catch(e){setError(e instanceof Error?e.message:"Could not issue temporary staff credential.");}
+    finally{setBusy(false);}
+  }
+
+  function toggleTempService(code:string,checked:boolean){
+    setTempServices(current=>checked?[...new Set([...current,code])]:current.filter(item=>item!==code));
+  }
+
   async function decideCollector(id:string,status:"active"|"rejected"){
     setBusy(true);setError("");setNotice("");
     try{await sageApiFetch("/api/v1/identity/collectors/"+id,{method:"PATCH",body:JSON.stringify({status})});setNotice(status==="active"?"Collector authorisation approved.":"Collector request rejected.");await load();}
@@ -132,6 +152,19 @@ export default function IdCardsPage() {
         </section>
 
         <section style={panel}>
+        <section style={panel}>
+          <h2 style={heading}>Temporary staff credentials</h2>
+          <p style={muted}>Issue a time-limited credential to a registered READS account. Access is restricted to the services selected below and can be limited by number of uses.</p>
+          <div style={fields}>
+            <label style={field}>Staff READS User ID<input style={input} value={tempReadsId} onChange={e=>setTempReadsId(e.target.value.toUpperCase())} placeholder="RDS-XXXXXXXXXX"/></label>
+            <label style={field}>Valid until<input type="datetime-local" style={input} value={tempUntil} onChange={e=>setTempUntil(e.target.value)}/></label>
+            <label style={field}>Maximum uses<select style={input} value={tempMaxUses} onChange={e=>setTempMaxUses(e.target.value)}><option value="unlimited">Unlimited until expiry</option>{[1,5,10,20,50,100].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+          </div>
+          <div style={{display:"flex",gap:14,flexWrap:"wrap",margin:"10px 0 16px"}}>{SERVICES.filter(([code])=>code!=="child_pickup").map(([code,label])=><label key={code} style={{display:"flex",alignItems:"center",gap:6,fontSize:13,color:"#51475b"}}><input type="checkbox" checked={tempServices.includes(code)} onChange={e=>toggleTempService(code,e.target.checked)}/>{label}</label>)}</div>
+          <button type="button" disabled={busy||!tempReadsId.trim()||!tempUntil||tempServices.length===0} onClick={()=>void issueTemporaryStaff()} style={primary}>Issue temporary credential</button>
+          {tempCredential&&<div style={{marginTop:12,padding:12,background:"#f7f4fa",borderRadius:10,overflowWrap:"anywhere"}}><strong>Temporary credential — shown once</strong><p>{tempCredential}</p><button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(tempCredential)}>Copy credential</button></div>}
+        </section>
+
           <h2 style={heading}>Child collector approvals</h2>
           <p style={muted}>Parents can request a temporary collector credential for a specific child. The credential remains unusable until the school approves it.</p>
           {collectorRequests.length===0?<p style={muted}>No collector requests have been submitted.</p>:collectorRequests.map(item=><article key={item.id} style={cardRow}>
