@@ -310,5 +310,17 @@ def verify_card_qr(body: VerifyQRRequest, db: Session = Depends(get_authenticate
       VALUES(:card,:school,:actor,'verified',:service,'success')"""),
       {"card":card_id,"school":staff.institution_id,"actor":staff.auth_user_id,"service":body.service_code})
     db.commit()
-    return {"verified":True,"category":card["category"],"service_code":body.service_code,
-            "school_id":str(staff.institution_id),"card_status":"active"}
+    children = []
+    if card["category"] == "parent":
+        child_rows = db.execute(text("""SELECT ga.child_auth_user_id,u.full_name,i.reads_user_id
+            FROM public.reads_guardian_school_access ga
+            LEFT JOIN public.users u ON u.auth_user_id=ga.child_auth_user_id
+            LEFT JOIN public.reads_identity_credentials i ON i.auth_user_id=ga.child_auth_user_id
+            WHERE ga.guardian_auth_user_id=:guardian AND ga.institution_id=:school AND ga.status='active'
+            ORDER BY u.full_name"""),
+            {"guardian":card["auth_user_id"],"school":staff.institution_id}).mappings().all()
+        children = [{"user_id":str(x["child_auth_user_id"]),"full_name":x["full_name"] or "Student",
+                     "reads_user_id":x["reads_user_id"]} for x in child_rows]
+    return {"verified":True,"category":card["category"],"children":children,
+            "service_code":body.service_code,"school_id":str(staff.institution_id),
+            "card_status":"active"}
