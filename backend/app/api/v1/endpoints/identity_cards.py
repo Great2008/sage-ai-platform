@@ -17,7 +17,7 @@ class PinRequest(BaseModel):
 
 class IssueCardRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    auth_user_id: UUID
+    user_id: UUID
     category: str = Field(pattern=r"^(student|staff)$")
     expires_at: datetime | None = None
 
@@ -105,7 +105,7 @@ def digital_cards(db: Session = Depends(get_authenticated_db)):
 @router.post("/identity/cards",status_code=status.HTTP_201_CREATED)
 def issue_card(body: IssueCardRequest, db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
-    target=db.query(User).filter(User.auth_user_id==body.auth_user_id,User.institution_id==admin.institution_id,User.role==('teacher' if body.category=='staff' else body.category),User.is_active.is_(True)).one_or_none()
+    target=db.query(User).filter(User.id==body.user_id,User.institution_id==admin.institution_id,User.role==('teacher' if body.category=='staff' else body.category),User.is_active.is_(True)).one_or_none()
     if not target: raise HTTPException(404,"Active student or staff account not found in this school.")
     if body.expires_at and body.expires_at<=datetime.now(timezone.utc): raise HTTPException(422,"Expiry must be in the future.")
     identity=ensure_identity(db,target.auth_user_id)
