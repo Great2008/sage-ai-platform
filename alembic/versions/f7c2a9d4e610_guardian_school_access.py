@@ -123,6 +123,14 @@ def upgrade() -> None:
           ) AND ga.status='active'
       ));
 
+    CREATE POLICY reads_guardian_collector_school_staff_select
+      ON public.reads_guardian_collector_authorizations FOR SELECT TO sage_app
+      USING (public.sage_can_access_school(institution_id));
+    CREATE POLICY reads_guardian_collector_school_staff_update
+      ON public.reads_guardian_collector_authorizations FOR UPDATE TO sage_app
+      USING (public.sage_can_access_school(institution_id))
+      WITH CHECK (public.sage_can_access_school(institution_id));
+
     CREATE FUNCTION public.sage_request_guardian_collector(
       p_guardian uuid,p_child uuid,p_school_link uuid,p_collector_reads_id text,
       p_credential_hash text,p_valid_from timestamptz,p_valid_until timestamptz,p_max_uses integer
