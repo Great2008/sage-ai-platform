@@ -42,6 +42,25 @@ class ReadsIdentityValidationTests(unittest.TestCase):
                 with self.assertRaises(ValidationError):
                     PinRequest(pin=invalid)
 
+
+    def test_pin_hash_verifies_only_the_correct_pin(self):
+        encoded = identity_cards.pin_hash("483920")
+        self.assertTrue(identity_cards.pin_matches("483920", encoded))
+        self.assertFalse(identity_cards.pin_matches("483921", encoded))
+
+    def test_pin_hash_rejects_unknown_scheme(self):
+        with self.assertRaises(ValueError):
+            identity_cards.pin_matches("483920", "plain$not-a-hash")
+
+    def test_cardless_pin_request_validation(self):
+        from app.api.v1.endpoints.identity_cards import VerifyPINRequest
+        request = VerifyPINRequest(user_id="RDS-0123456789", pin="123456", service_code="attendance")
+        self.assertEqual(request.user_id, "RDS-0123456789")
+        with self.assertRaises(ValidationError):
+            VerifyPINRequest(user_id="RDS-invalid", pin="123456", service_code="attendance")
+        with self.assertRaises(ValidationError):
+            VerifyPINRequest(user_id="RDS-0123456789", pin="12345", service_code="attendance")
+
     def test_qr_signing_requires_a_strong_configured_secret(self):
         identity_cards.get_settings = lambda: SimpleNamespace(SAGE_ID_QR_SECRET="short")
         with self.assertRaises(HTTPException) as error:
