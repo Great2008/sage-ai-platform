@@ -36,7 +36,8 @@ export default function IdCardsPage() {
   const [verifyUserId,setVerifyUserId]=useState("");
   const [verifyPin,setVerifyPin]=useState("");
   const [verifyService,setVerifyService]=useState("attendance");
-  const [verification,setVerification]=useState<{full_name:string;category:string;service_code:string;children?:{user_id:string;full_name:string;reads_user_id:string|null}[]}|null>(null);
+  const [verification,setVerification]=useState<{full_name:string;category:string;service_code:string;children?:{user_id:string;full_name:string;reads_user_id:string|null;pickup_challenge_id?:string|null}[]}|null>(null);
+  const [confirmedPickup,setConfirmedPickup]=useState<Record<string,boolean>>({});
 
   const load=useCallback(async()=>{
     setError("");
@@ -82,6 +83,18 @@ export default function IdCardsPage() {
       });
       setVerification(result);setVerifyPin("");setVerifyUserId("");
     }catch(e){setError(e instanceof Error?e.message:"Could not verify READS identity.");}
+    finally{setBusy(false);}
+  }
+
+  async function confirmParentPickup(child:{user_id:string;full_name:string;pickup_challenge_id?:string|null}){
+    if(!child.pickup_challenge_id)return;
+    if(!window.confirm("Confirm that "+child.full_name+" has been safely handed over to the verified parent?"))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      await sageApiFetch("/api/v1/identity/confirm-pickup",{method:"POST",body:JSON.stringify({challenge_id:child.pickup_challenge_id,confirmed:true})});
+      setConfirmedPickup(current=>({...current,[child.user_id]:true}));
+      setNotice("Handover confirmed and recorded for "+child.full_name+".");
+    }catch(e){setError(e instanceof Error?e.message:"Could not confirm child handover.");}
     finally{setBusy(false);}
   }
 
@@ -139,15 +152,15 @@ export default function IdCardsPage() {
 
         <section style={panel}>
           <h2 style={heading}>Cardless identity verification</h2>
-          <p style={muted}>When a student or staff member does not have their physical card, verify their READS User ID and PIN. The PIN is entered privately and is never displayed in the result. Child pickup is not available through this method.</p>
+          <p style={muted}>When a student or staff member does not have their physical card, verify their READS User ID and PIN. The PIN is entered privately and is never displayed in the result. For child pickup, verify the parent and then select the correct child; staff must separately confirm the handover.</p>
           <div style={fields}>
             <label style={field}>READS User ID<input autoComplete="off" value={verifyUserId} onChange={e=>setVerifyUserId(e.target.value.toUpperCase())} placeholder="RDS-XXXXXXXXXX" style={input}/></label>
             <label style={field}>PIN<input type="password" inputMode="numeric" autoComplete="off" value={verifyPin} onChange={e=>setVerifyPin(e.target.value.replace(/\\D/g,"").slice(0,12))} placeholder="Enter 6–12 digit PIN" style={input}/></label>
-            <label style={field}>Service<select value={verifyService} onChange={e=>setVerifyService(e.target.value)} style={input}>{SERVICES.filter(([code])=>code!=="child_pickup").map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label>
+            <label style={field}>Service<select value={verifyService} onChange={e=>setVerifyService(e.target.value)} style={input}>{SERVICES.map(([code,label])=><option key={code} value={code}>{label}</option>)}</select></label>
           </div>
           <button type="button" disabled={busy||!verifyUserId.trim()||verifyPin.length<6} onClick={()=>void verifyCardless()} style={primary}>{busy?"Verifying…":"Verify identity"}</button>
           {verification&&<div role="status" style={{marginTop:14,padding:13,background:"#edf7f0",borderRadius:10,color:"#176b40"}}><strong>Identity verified</strong><p style={{margin:"5px 0 0"}}>{verification.full_name} · {verification.category} · {verification.service_code}</p>
-            {verification.category==="parent"&&<div style={{marginTop:10}}><strong>Children authorised at this school</strong>{verification.children?.length?verification.children.map(child=><p key={child.user_id} style={{margin:"6px 0"}}>{child.full_name}{child.reads_user_id?" · "+child.reads_user_id:""}</p>):<p>No active child links were found for this school.</p>}</div>}
+            {verification.category==="parent"&&<div style={{marginTop:10}}><strong>Children authorised at this school</strong>{verification.children?.length?verification.children.map(child=><div key={child.user_id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",margin:"8px 0"}}><span>{child.full_name}{child.reads_user_id?" · "+child.reads_user_id:""}</span>{verification.service_code==="child_pickup"&&<button type="button" disabled={busy||confirmedPickup[child.user_id]||!child.pickup_challenge_id} style={confirmedPickup[child.user_id]?secondary:primary} onClick={()=>void confirmParentPickup(child)}>{confirmedPickup[child.user_id]?"Handover recorded":"Confirm handover"}</button>}</div>):<p>No active child links were found for this school.</p>}</div>}
           </div>}
         </section>
 
