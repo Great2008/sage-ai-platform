@@ -24,7 +24,8 @@ class ReadsIdentityValidationTests(unittest.TestCase):
 
     def test_qr_token_rejects_tampering(self):
         token = identity_cards.qr_for(uuid4())
-        changed = token[:-1] + ("A" if token[-1] != "A" else "B")
+        _, signature = token.split(".", 1)
+        changed = str(uuid4()) + "." + signature
         with self.assertRaises(HTTPException) as error:
             identity_cards.decode_qr_token(changed)
         self.assertEqual(error.exception.status_code, 401)
