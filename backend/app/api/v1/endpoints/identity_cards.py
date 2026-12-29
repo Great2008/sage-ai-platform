@@ -39,6 +39,25 @@ class VerifyQRRequest(BaseModel):
     qr_token: str = Field(min_length=40, max_length=200)
     service_code: str = Field(pattern=r"^(attendance|library|examinations|facilities|learning_resources|school_activities|child_pickup)$")
 
+
+class CollectorStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str = Field(pattern=r"^(active|rejected|revoked)$")
+
+
+class VerifyCollectorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    credential: str = Field(min_length=32, max_length=200)
+    child_user_id: UUID
+
+
+class ConfirmPickupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    authorization_id: UUID
+    child_user_id: UUID
+    confirmed: bool
+
+
 class StatusRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: str = Field(pattern=r"^(active|suspended|revoked)$")
@@ -238,6 +257,106 @@ def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authentica
             "full_name": row["full_name"], "category": category,
             "children": children, "service_code": body.service_code,
             "verification_method": "user_id_pin"}
+
+
+
+@router.get("/identity/collectors/pending")
+def pending_collectors(db: Session = Depends(get_authenticated_db)):
+    admin = actor_for(db)
+    rows = db.execute(text("""SELECT a.id,a.child_auth_user_id,child.full_name AS child_name,
+        a.collector_auth_user_id,collector.full_name AS collector_name,
+        a.valid_from,a.valid_until,a.max_uses,a.uses,a.status,a.created_at
+        FROM public.reads_guardian_collector_authorizations a
+        LEFT JOIN public.users child ON child.auth_user_id=a.child_auth_user_id
+        LEFT JOIN public.users collector ON collector.auth_user_id=a.collector_auth_user_id
+        WHERE a.institution_id=:school ORDER BY a.created_at DESC"""),
+        {"school":admin.institution_id}).mappings().all()
+    return {"requests":[{**dict(r),"id":str(r["id"]),
+        "child_auth_user_id":str(r["child_auth_user_id"]),
+        "collector_auth_user_id":str(r["collector_auth_user_id"])} for r in rows]}
+
+
+@router.patch("/identity/collectors/{authorization_id}")
+def decide_collector(authorization_id: UUID, body: CollectorStatusRequest,
+                     db: Session = Depends(get_authenticated_db)):
+    admin = actor_for(db)
+    row = db.execute(text("""UPDATE public.reads_guardian_collector_authorizations
+        SET status=:status,approved_by=CASE WHEN :status='active' THEN :actor ELSE approved_by END,
+            approved_at=CASE WHEN :status='active' THEN now() ELSE approved_at END,
+            revoked_at=CASE WHEN :status='revoked' THEN now() ELSE revoked_at END
+        WHERE id=:id AND institution_id=:school AND status IN ('pending_school','active')
+        RETURNING id,child_auth_user_id,collector_auth_user_id,status"""),
+        {"status":body.status,"actor":admin.auth_user_id,"id":authorization_id,
+         "school":admin.institution_id}).mappings().first()
+    if not row:
+        raise HTTPException(404,"Pending collector request not found in this school.")
+    db.execute(text("""INSERT INTO public.reads_id_card_events
+        (institution_id,actor_auth_user_id,event_type,outcome,details)
+        VALUES(:school,:actor,'permission_changed','success',
+          jsonb_build_object('action','collector_authorisation','authorization_id',:id,'status',:status))"""),
+        {"school":admin.institution_id,"actor":admin.auth_user_id,
+         "id":str(authorization_id),"status":body.status})
+    db.commit()
+    return {"authorization_id":str(row["id"]),"status":row["status"]}
+
+
+@router.post("/identity/verify-collector")
+def verify_collector(body: VerifyCollectorRequest, db: Session = Depends(get_authenticated_db)):
+    staff = actor_for(db,("institution_admin","teacher"))
+    if not db.execute(text("""SELECT enabled FROM public.reads_school_service_permissions
+        WHERE institution_id=:school AND service_code='child_pickup' AND audience='parent'"""),
+        {"school":staff.institution_id}).scalar():
+        raise HTTPException(403,"Child pickup is not enabled by this school.")
+    digest = hashlib.sha256(body.credential.encode()).hexdigest()
+    row = db.execute(text("""SELECT a.id,a.child_auth_user_id,a.collector_auth_user_id,
+        child.full_name AS child_name,collector.full_name AS collector_name,
+        a.valid_from,a.valid_until,a.uses,a.max_uses
+        FROM public.reads_guardian_collector_authorizations a
+        LEFT JOIN public.users child ON child.auth_user_id=a.child_auth_user_id
+        LEFT JOIN public.users collector ON collector.auth_user_id=a.collector_auth_user_id
+        WHERE a.credential_hash=:digest AND a.institution_id=:school
+          AND a.child_auth_user_id=:child AND a.status='active'
+          AND a.valid_from<=now() AND a.valid_until>now() AND a.uses<a.max_uses
+        FOR UPDATE OF a"""),{"digest":digest,"school":staff.institution_id,
+                              "child":body.child_user_id}).mappings().first()
+    if not row:
+        raise HTTPException(403,"This collector credential is invalid, expired, exhausted or not authorised for this child.")
+    return {"verified":True,"authorization_id":str(row["id"]),
+        "collector_name":row["collector_name"] or "Authorised collector",
+        "child_user_id":str(row["child_auth_user_id"]),
+        "child_name":row["child_name"] or "Student",
+        "uses_remaining":row["max_uses"]-row["uses"],
+        "valid_until":row["valid_until"],"handover_required":True}
+
+
+@router.post("/identity/confirm-pickup")
+def confirm_pickup(body: ConfirmPickupRequest, db: Session = Depends(get_authenticated_db)):
+    staff = actor_for(db,("institution_admin","teacher"))
+    if not body.confirmed:
+        raise HTTPException(422,"Staff confirmation is required to complete child handover.")
+    row = db.execute(text("""UPDATE public.reads_guardian_collector_authorizations
+        SET uses=uses+1,
+            status=CASE WHEN uses+1>=max_uses THEN 'exhausted' ELSE status END
+        WHERE id=:id AND institution_id=:school AND child_auth_user_id=:child
+          AND status='active' AND valid_from<=now() AND valid_until>now()
+          AND uses<max_uses
+        RETURNING guardian_auth_user_id,collector_auth_user_id,uses,max_uses,status"""),
+        {"id":body.authorization_id,"school":staff.institution_id,
+         "child":body.child_user_id}).mappings().first()
+    if not row:
+        raise HTTPException(409,"This collector authorisation is no longer valid or has already been used.")
+    db.execute(text("""INSERT INTO public.reads_id_card_events
+        (institution_id,actor_auth_user_id,event_type,service_code,outcome,details)
+        VALUES(:school,:actor,'verified','child_pickup','success',
+          jsonb_build_object('action','child_handover_confirmed',
+            'authorization_id',:id,'child_auth_user_id',:child,
+            'collector_auth_user_id',:collector,'uses',:uses,'status',:status))"""),
+        {"school":staff.institution_id,"actor":staff.auth_user_id,
+         "id":str(body.authorization_id),"child":str(body.child_user_id),
+         "collector":str(row["collector_auth_user_id"]),"uses":row["uses"],"status":row["status"]})
+    db.commit()
+    return {"handover_confirmed":True,"uses_remaining":row["max_uses"]-row["uses"],
+            "authorization_status":row["status"]}
 
 
 @router.get("/identity/services")
