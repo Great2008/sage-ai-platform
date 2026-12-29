@@ -84,6 +84,15 @@ def pin_hash(pin: str):
     digest = hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
     return "scrypt$" + base64.urlsafe_b64encode(salt).decode() + "$" + base64.urlsafe_b64encode(digest).decode()
 
+def pin_matches(pin: str, encoded_hash: str) -> bool:
+    scheme, salt_text, digest_text = encoded_hash.split("$", 2)
+    if scheme != "scrypt":
+        raise ValueError("Unsupported PIN hash scheme")
+    salt = base64.urlsafe_b64decode(salt_text)
+    expected = base64.urlsafe_b64decode(digest_text)
+    supplied = hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1, dklen=len(expected))
+    return hmac.compare_digest(expected, supplied)
+
 @router.get("/identity/me")
 def identity_me(db: Session = Depends(get_authenticated_db)):
     auth_id = UUID(str(db.info["sage_claims"]["sub"]))
@@ -173,13 +182,7 @@ def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authentica
     if row["pin_locked_until"] and row["pin_locked_until"] > now:
         raise HTTPException(429, "PIN verification is temporarily locked. Try again later.")
     try:
-        scheme, salt_text, digest_text = row["pin_hash"].split("$", 2)
-        if scheme != "scrypt":
-            raise ValueError("Unsupported PIN hash scheme")
-        salt = base64.urlsafe_b64decode(salt_text)
-        expected = base64.urlsafe_b64decode(digest_text)
-        supplied = hashlib.scrypt(body.pin.encode(), salt=salt, n=2**14, r=8, p=1, dklen=len(expected))
-        valid = hmac.compare_digest(expected, supplied)
+        valid = pin_matches(body.pin, row["pin_hash"])
     except (ValueError, TypeError):
         raise HTTPException(503, "PIN verification is temporarily unavailable.")
     if not valid:
