@@ -29,6 +29,16 @@ export default function MyReadsIdentityPage() {
   },[]);
   useEffect(()=>{void load();},[load]);
 
+  async function reportLost(cardId:string){
+    if(!window.confirm("Report this card as lost? It will be revoked immediately."))return;
+    setError("");setNotice("");setBusy(true);
+    try{
+      await sageApiFetch("/api/v1/identity/me/cards/"+cardId+"/report-lost",{method:"POST"});
+      setNotice("The card has been revoked. Contact your school for a replacement.");await load();
+    }catch(e){setError(e instanceof Error?e.message:"Could not revoke the lost card.");}
+    finally{setBusy(false);}
+  }
+
   async function savePin(){
     setError("");setNotice("");
     if(!/^\d{6,12}$/.test(pin)){setError("PIN must contain 6 to 12 digits.");return;}
@@ -67,7 +77,7 @@ export default function MyReadsIdentityPage() {
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}><h2 style={heading}>My digital cards</h2><button type="button" style={secondary} onClick={()=>void load()}><RefreshCw size={15}/> Refresh</button></div>
         {cards.length===0?<p style={muted}>No active digital cards are linked to your account yet. Your school administrator will issue your card.</p>:cards.map(card=><article key={card.id} style={cardRow}>
           <div><strong style={{color:"#30243b"}}>{card.card_number}</strong><p style={muted}>{card.category} · {card.status}</p><small style={{color:"#777"}}>Issued {new Date(card.issued_at).toLocaleDateString()}</small></div>
-          <button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(card.qr_token)}><Copy size={15}/> Copy QR credential</button>
+          <div style={{display:"grid",gap:7}}><button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(card.qr_token)}><Copy size={15}/> Copy QR credential</button><button type="button" style={danger} disabled={busy} onClick={()=>void reportLost(card.id)}>Report lost card</button></div>
         </article>)}
         <p style={muted}>QR credential presentation and printable card design are being completed. Never post your QR credential publicly.</p>
       </section>
@@ -82,5 +92,6 @@ const fields:React.CSSProperties={display:"grid",gridTemplateColumns:"repeat(aut
 const field:React.CSSProperties={display:"grid",gap:6,color:"#51475b",fontSize:13,fontWeight:600};
 const input:React.CSSProperties={padding:11,border:"1px solid #ded6e5",borderRadius:8,color:"#30243b",background:"#fff"};
 const primary:React.CSSProperties={padding:"10px 16px",border:0,borderRadius:8,background:"#593d72",color:"#fff",fontWeight:700,cursor:"pointer"};
+const danger:React.CSSProperties={padding:"8px 12px",border:"1px solid #e8caca",borderRadius:8,background:"#fff",color:"#a23b3b",cursor:"pointer"};
 const secondary:React.CSSProperties={display:"inline-flex",alignItems:"center",gap:7,padding:"8px 12px",border:"1px solid #ded6e5",borderRadius:8,background:"#fff",color:"#49385a",cursor:"pointer"};
 const cardRow:React.CSSProperties={display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"12px 0",borderTop:"1px solid #eee9f2"};
