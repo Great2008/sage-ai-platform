@@ -157,7 +157,7 @@ def report_lost_card(card_id: UUID, db: Session = Depends(get_authenticated_db))
     db.execute(text("""INSERT INTO public.reads_id_card_events
         (card_id,institution_id,actor_auth_user_id,event_type,details)
         VALUES(:id,:school,:actor,'revoked',jsonb_build_object('reason','owner_reported_lost'))"""),
-        {"id":card["id"],"school":card["institution_id"],"actor":auth_id})
+        {"id":card["out_card_id"],"school":card["out_institution_id"],"actor":auth_id})
     db.commit()
     return {"reported":True,"card_id":str(card["id"]),"status":"revoked",
             "message":"The card has been revoked. Contact your school for a replacement."}
