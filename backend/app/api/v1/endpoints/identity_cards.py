@@ -28,6 +28,12 @@ class ServiceRequest(BaseModel):
     enabled: bool
     policy: dict = Field(default_factory=dict)
 
+class VerifyPINRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: str = Field(pattern=r"^RDS-[A-F0-9]{10}$")
+    pin: str = Field(pattern=r"^\\d{6,12}$")
+    service_code: str = Field(pattern=r"^(attendance|library|examinations|facilities|learning_resources|school_activities|child_pickup)$")
+
 class VerifyQRRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     qr_token: str = Field(min_length=40, max_length=200)
@@ -140,6 +146,70 @@ def card_status(card_id: UUID, body: StatusRequest, db: Session = Depends(get_au
       VALUES(:id,:school,:actor,:event)"""),{"id":card_id,"school":admin.institution_id,"actor":admin.auth_user_id,"event":{"active":"reactivated","suspended":"suspended","revoked":"revoked"}[body.status]})
     db.commit()
     return {"card_id":str(card_id),"status":body.status}
+
+@router.post("/identity/verify-pin")
+def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authenticated_db)):
+    """Cardless identity verification for active SAGE students and permanent staff."""
+    admin = actor_for(db)  # restricted to school administrators until delegated verifier roles are defined
+    if body.service_code == "child_pickup":
+        raise HTTPException(409, "Child pickup requires guardian-authorised collector verification and staff handover.")
+    enabled = db.execute(text("""SELECT enabled FROM public.reads_school_service_permissions
+        WHERE institution_id=:school AND service_code=:service AND audience IN ('student','staff')
+        ORDER BY CASE audience WHEN 'student' THEN 1 ELSE 2 END LIMIT 1"""),
+        {"school": admin.institution_id, "service": body.service_code}).scalar()
+    if not enabled:
+        raise HTTPException(403, "This school has not enabled the selected service.")
+    row = db.execute(text("""SELECT c.auth_user_id,c.reads_user_id,c.pin_hash,c.pin_failed_attempts,
+        c.pin_locked_until,u.full_name,u.role
+        FROM public.reads_identity_credentials c
+        JOIN public.users u ON u.auth_user_id=c.auth_user_id
+        WHERE c.reads_user_id=:reads_id AND u.institution_id=:school
+          AND u.is_active=true AND u.role IN ('student','teacher')
+        FOR UPDATE OF c"""),
+        {"reads_id": body.user_id, "school": admin.institution_id}).mappings().first()
+    if not row or not row["pin_hash"]:
+        raise HTTPException(401, "READS User ID or PIN is incorrect.")
+    now = datetime.now(timezone.utc)
+    if row["pin_locked_until"] and row["pin_locked_until"] > now:
+        raise HTTPException(429, "PIN verification is temporarily locked. Try again later.")
+    try:
+        scheme, salt_text, digest_text = row["pin_hash"].split("$", 2)
+        if scheme != "scrypt":
+            raise ValueError("Unsupported PIN hash scheme")
+        salt = base64.urlsafe_b64decode(salt_text)
+        expected = base64.urlsafe_b64decode(digest_text)
+        supplied = hashlib.scrypt(body.pin.encode(), salt=salt, n=2**14, r=8, p=1, dklen=len(expected))
+        valid = hmac.compare_digest(expected, supplied)
+    except (ValueError, TypeError):
+        raise HTTPException(503, "PIN verification is temporarily unavailable.")
+    if not valid:
+        db.execute(text("""UPDATE public.reads_identity_credentials
+            SET pin_failed_attempts=pin_failed_attempts+1,
+                pin_locked_until=CASE WHEN pin_failed_attempts+1>=5
+                  THEN now()+interval '15 minutes' ELSE pin_locked_until END,
+                updated_at=now() WHERE auth_user_id=:uid"""), {"uid": row["auth_user_id"]})
+        db.execute(text("""INSERT INTO public.reads_id_card_events
+            (institution_id,actor_auth_user_id,event_type,service_code,outcome,details)
+            VALUES(:school,:actor,'service_denied',:service,'denied',
+              jsonb_build_object('method','user_id_pin','reason','invalid_credentials'))"""),
+            {"school": admin.institution_id, "actor": admin.auth_user_id, "service": body.service_code})
+        db.commit()
+        raise HTTPException(401, "READS User ID or PIN is incorrect.")
+    db.execute(text("""UPDATE public.reads_identity_credentials
+        SET pin_failed_attempts=0,pin_locked_until=NULL,updated_at=now()
+        WHERE auth_user_id=:uid"""), {"uid": row["auth_user_id"]})
+    category = "staff" if row["role"] == "teacher" else "student"
+    db.execute(text("""INSERT INTO public.reads_id_card_events
+        (institution_id,actor_auth_user_id,event_type,service_code,outcome,details)
+        VALUES(:school,:actor,'verified',:service,'success',
+          jsonb_build_object('method','user_id_pin','subject_category',:category))"""),
+        {"school": admin.institution_id, "actor": admin.auth_user_id,
+         "service": body.service_code, "category": category})
+    db.commit()
+    return {"verified": True, "user_id": row["reads_user_id"],
+            "full_name": row["full_name"], "category": category,
+            "service_code": body.service_code, "verification_method": "user_id_pin"}
+
 
 @router.get("/identity/services")
 def list_services(db: Session = Depends(get_authenticated_db)):
