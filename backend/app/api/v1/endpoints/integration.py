@@ -459,89 +459,31 @@ async def sync_guardian_identity(request: Request, db: Session = Depends(get_db)
         raise HTTPException(422, "Invalid email address")
     await _verify_central_sage_user(data.central_user_id, email)
 
-    existing = db.query(User).filter(User.auth_user_id == data.central_user_id).one_or_none()
-    if existing is None:
-        db.add(User(
-            auth_user_id=data.central_user_id,
-            institution_id=None,
-            full_name=data.full_name.strip() or "READS Parent",
-            email=email,
-            role="guardian",
-            is_active=True,
-        ))
-        db.flush()
-    elif existing.institution_id is not None or existing.role not in ("guardian", "student"):
-        raise HTTPException(409, "This account is already assigned a non-guardian school role")
-    elif existing.role != "guardian":
-        existing.role = "guardian"
-        existing.full_name = data.full_name.strip() or existing.full_name
-        existing.email = email
-
-    identity = db.execute(text("""
-        INSERT INTO public.reads_identity_credentials(auth_user_id,reads_user_id)
-        VALUES(:uid, 'RDS-' || upper(substr(encode(gen_random_bytes(8),'hex'),1,10)))
-        ON CONFLICT(auth_user_id) DO UPDATE SET auth_user_id=EXCLUDED.auth_user_id
-        RETURNING reads_user_id
-    """), {"uid": data.central_user_id}).mappings().one()
-
-    card = db.execute(text("""
-        SELECT id,card_number FROM public.reads_id_cards
-        WHERE auth_user_id=:uid AND category='parent' AND institution_id IS NULL AND status='active'
-          AND (expires_at IS NULL OR expires_at>now())
-        ORDER BY issued_at DESC LIMIT 1
-    """), {"uid": data.central_user_id}).mappings().first()
-    if card is None:
-        card_id = UUID(bytes=secrets.token_bytes(16), version=4)
-        card_number = "FAM-" + secrets.token_hex(6).upper()
-        db.execute(text("""
-            INSERT INTO public.reads_id_cards(id,auth_user_id,institution_id,category,card_number,created_by)
-            VALUES(:id,:uid,NULL,'parent',:number,:uid)
-        """), {"id": card_id, "uid": data.central_user_id, "number": card_number})
-        card = {"id": card_id, "card_number": card_number}
-
-    active_access = []
-    for link in data.links:
-        school = db.execute(text("""
-            SELECT institution_id FROM public.knova_link_requests
-            WHERE link_ref=:ref AND status='active'
-        """), {"ref": link.school_link_ref}).scalar()
-        if school is None:
-            continue
-        db.execute(text("""
-            INSERT INTO public.reads_guardian_school_access
-              (guardian_auth_user_id,child_auth_user_id,institution_id,knova_link_ref,guardian_link_ref,status,verified_at,updated_at)
-            VALUES(:guardian,:child,:school,:school_link,:guardian_link,'active',now(),now())
-            ON CONFLICT(guardian_auth_user_id,child_auth_user_id,institution_id)
-            DO UPDATE SET knova_link_ref=EXCLUDED.knova_link_ref,
-              guardian_link_ref=EXCLUDED.guardian_link_ref,status='active',
-              verified_at=now(),updated_at=now()
-        """), {"guardian": data.central_user_id, "child": link.child_auth_user_id,
-               "school": school, "school_link": link.school_link_ref,
-               "guardian_link": link.guardian_link_ref})
-        active_access.append({"child_user_id": str(link.child_auth_user_id), "institution_id": str(school)})
-
-    # Revoke stale mappings when either the guardian consent or school link is no longer active.
-    active_guardian_links = {link.guardian_link_ref for link in data.links}
-    existing_access = db.execute(text("""
-        SELECT id,guardian_link_ref,knova_link_ref
-        FROM public.reads_guardian_school_access
-        WHERE guardian_auth_user_id=:guardian AND status='active'
-    """), {"guardian": data.central_user_id}).mappings().all()
-    for access in existing_access:
-        school_link_active = db.execute(text("""
-            SELECT EXISTS(SELECT 1 FROM public.knova_link_requests
-              WHERE link_ref=:ref AND status='active')
-        """), {"ref": access["knova_link_ref"]}).scalar()
-        if access["guardian_link_ref"] not in active_guardian_links or not school_link_active:
-            db.execute(text("""
-                UPDATE public.reads_guardian_school_access
-                SET status='revoked',updated_at=now() WHERE id=:id
-            """), {"id": access["id"]})
-    db.commit()
+    links_json = json.dumps(
+        [link.model_dump(mode="json") for link in data.links],
+        separators=(",", ":"),
+    )
+    try:
+        result = db.execute(text("""
+            SELECT * FROM public.sage_sync_guardian_identity(
+              :uid,:email,:full_name,CAST(:links AS jsonb)
+            )
+        """), {
+            "uid": data.central_user_id,
+            "email": email,
+            "full_name": data.full_name,
+            "links": links_json,
+        }).mappings().one()
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        if getattr(getattr(error, "orig", None), "sqlstate", None) == "23514":
+            raise HTTPException(409, "This account is already assigned a non-guardian school role")
+        raise
     return {
         "synced": True,
-        "reads_user_id": identity["reads_user_id"],
-        "family_card_number": card["card_number"],
-        "family_card_id": str(card["id"]),
-        "active_school_links": active_access,
+        "reads_user_id": result["out_reads_user_id"],
+        "family_card_number": result["out_card_number"],
+        "family_card_id": str(result["out_card_id"]),
+        "active_school_links": len(data.links),
     }
