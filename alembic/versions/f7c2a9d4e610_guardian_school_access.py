@@ -260,6 +260,10 @@ def upgrade() -> None:
           DO UPDATE SET knova_link_ref=EXCLUDED.knova_link_ref,
             guardian_link_ref=EXCLUDED.guardian_link_ref,status='active',
             verified_at=now(),updated_at=now();
+          INSERT INTO public.reads_identity_credentials(auth_user_id,reads_user_id)
+          VALUES((v_item->>'child_auth_user_id')::uuid,
+            'RDS-' || upper(substr(md5(random()::text || clock_timestamp()::text),1,10)))
+          ON CONFLICT(auth_user_id) DO NOTHING;
           IF NOT (v_guardian_link = ANY(v_active_guardian_links)) THEN
             v_active_guardian_links := array_append(v_active_guardian_links,v_guardian_link);
           END IF;
