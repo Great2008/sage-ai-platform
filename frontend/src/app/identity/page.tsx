@@ -6,7 +6,7 @@ import { sageApiFetch } from "@/lib/api";
 import { Copy, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 
 type Identity = { user_id: string; pin_configured: boolean };
-type DigitalCard = { id: string; institution_id: string | null; category: string; card_number: string; status: string; issued_at: string; expires_at: string | null; qr_token: string };
+type DigitalCard = { id: string; institution_id: string | null; category: string; card_number: string; status: string; issued_at: string; expires_at: string | null; qr_token: string | null };
 
 export default function MyReadsIdentityPage() {
   const [identity,setIdentity]=useState<Identity|null>(null);
@@ -77,7 +77,7 @@ export default function MyReadsIdentityPage() {
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}><h2 style={heading}>My digital cards</h2><button type="button" style={secondary} onClick={()=>void load()}><RefreshCw size={15}/> Refresh</button></div>
         {cards.length===0?<p style={muted}>No active digital cards are linked to your account yet. Your school administrator will issue your card.</p>:cards.map(card=><article key={card.id} style={cardRow}>
           <div><strong style={{color:"#30243b"}}>{card.card_number}</strong><p style={muted}>{card.category} · {card.status}</p><small style={{color:"#777"}}>Issued {new Date(card.issued_at).toLocaleDateString()}</small></div>
-          <div style={{display:"grid",gap:7}}><button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(card.qr_token)}><Copy size={15}/> Copy QR credential</button><button type="button" style={danger} disabled={busy} onClick={()=>void reportLost(card.id)}>Report lost card</button></div>
+          <div style={{display:"grid",gap:7}}>{card.qr_token?<button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(card.qr_token!)}><Copy size={15}/> Copy QR credential</button>:<small style={{color:"#a06a25"}}>QR credentials are unavailable until the school configures its signing secret.</small>}<button type="button" style={danger} disabled={busy} onClick={()=>void reportLost(card.id)}>Report lost card</button></div>
         </article>)}
         <p style={muted}>QR credential presentation and printable card design are being completed. Never post your QR credential publicly.</p>
       </section>
