@@ -326,7 +326,7 @@ def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authentica
 def issue_temporary_staff(body: TemporaryStaffRequest, db: Session = Depends(get_authenticated_db)):
     admin = actor_for(db)
     now = datetime.now(timezone.utc)
-    if body.valid_from.tzinfo is None or body.valid_until.tzinfo is None or body.valid_from < now or body.valid_until <= body.valid_from or body.valid_until > body.valid_from + timedelta(days=30):
+    if body.valid_from.tzinfo is None or body.valid_until.tzinfo is None or body.valid_from > now + timedelta(minutes=2) or body.valid_until <= now or body.valid_until <= body.valid_from or body.valid_until > body.valid_from + timedelta(days=30):
         raise HTTPException(422,"Temporary staff credentials must have a future validity window of no more than 30 days.")
     allowed = {"attendance","library","examinations","facilities","learning_resources","school_activities"}
     if not set(body.services).issubset(allowed):
