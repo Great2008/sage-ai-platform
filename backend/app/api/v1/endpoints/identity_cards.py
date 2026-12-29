@@ -223,9 +223,21 @@ def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authentica
         {"school": admin.institution_id, "actor": admin.auth_user_id,
          "service": body.service_code, "category": category})
     db.commit()
+    children = []
+    if category == "parent":
+        child_rows = db.execute(text("""SELECT ga.child_auth_user_id,u.full_name,i.reads_user_id
+            FROM public.reads_guardian_school_access ga
+            LEFT JOIN public.users u ON u.auth_user_id=ga.child_auth_user_id
+            LEFT JOIN public.reads_identity_credentials i ON i.auth_user_id=ga.child_auth_user_id
+            WHERE ga.guardian_auth_user_id=:guardian AND ga.institution_id=:school AND ga.status='active'
+            ORDER BY u.full_name"""),
+            {"guardian": row["auth_user_id"], "school": admin.institution_id}).mappings().all()
+        children = [{"user_id":str(x["child_auth_user_id"]),"full_name":x["full_name"] or "Student",
+                     "reads_user_id":x["reads_user_id"]} for x in child_rows]
     return {"verified": True, "user_id": row["reads_user_id"],
             "full_name": row["full_name"], "category": category,
-            "service_code": body.service_code, "verification_method": "user_id_pin"}
+            "children": children, "service_code": body.service_code,
+            "verification_method": "user_id_pin"}
 
 
 @router.get("/identity/services")
