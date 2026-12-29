@@ -1,0 +1,86 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import AppShell from "@/components/layout/AppShell";
+import { sageApiFetch } from "@/lib/api";
+import { Copy, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
+
+type Identity = { user_id: string; pin_configured: boolean };
+type DigitalCard = { id: string; institution_id: string | null; category: string; card_number: string; status: string; issued_at: string; expires_at: string | null; qr_token: string };
+
+export default function MyReadsIdentityPage() {
+  const [identity,setIdentity]=useState<Identity|null>(null);
+  const [cards,setCards]=useState<DigitalCard[]>([]);
+  const [pin,setPin]=useState("");
+  const [confirmPin,setConfirmPin]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+
+  const load=useCallback(async()=>{
+    setError("");
+    try{
+      const [me,cardResult]=await Promise.all([
+        sageApiFetch<Identity>("/api/v1/identity/me"),
+        sageApiFetch<{cards:DigitalCard[]}>("/api/v1/identity/me/cards"),
+      ]);
+      setIdentity(me);setCards(cardResult.cards);
+    }catch(e){setError(e instanceof Error?e.message:"Could not load your READS identity.");}
+  },[]);
+  useEffect(()=>{void load();},[load]);
+
+  async function savePin(){
+    setError("");setNotice("");
+    if(!/^\\d{6,12}$/.test(pin)){setError("PIN must contain 6 to 12 digits.");return;}
+    if(pin!==confirmPin){setError("The PIN entries do not match.");return;}
+    setBusy(true);
+    try{
+      await sageApiFetch("/api/v1/identity/me/pin",{method:"PUT",body:JSON.stringify({pin})});
+      setPin("");setConfirmPin("");setNotice("Your READS PIN has been set securely.");await load();
+    }catch(e){setError(e instanceof Error?e.message:"Could not save your PIN.");}
+    finally{setBusy(false);}
+  }
+
+  return <AppShell title="My READS ID">
+    <main style={{maxWidth:860,margin:"0 auto",padding:"12px 0 48px"}}>
+      <header style={{marginBottom:22}}>
+        <p style={{color:"#6b4b8e",fontSize:12,fontWeight:800,letterSpacing:1}}>YOUR READS IDENTITY</p>
+        <h1 style={{color:"#2b2035",fontSize:29,margin:"7px 0"}}>My READS ID</h1>
+        <p style={{color:"#6b6472",lineHeight:1.6}}>Your identity works across participating READS services. Keep your PIN private and never share it with school staff.</p>
+      </header>
+      {notice&&<p role="status" style={{background:"#edf7f0",color:"#176b40",padding:13,borderRadius:10}}>{notice}</p>}
+      {error&&<p role="alert" style={{background:"#fff0f0",color:"#a23b3b",padding:13,borderRadius:10}}>{error}</p>}
+      <section style={panel}>
+        <h2 style={heading}><ShieldCheck size={19}/> READS User ID</h2>
+        {identity?<><p style={{fontSize:25,fontWeight:800,letterSpacing:1,color:"#593d72"}}>{identity.user_id}</p><p style={muted}>Use this ID with your PIN when your physical card is unavailable.</p><button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(identity.user_id)}><Copy size={15}/> Copy User ID</button></>:<button type="button" style={secondary} onClick={()=>void load()}><RefreshCw size={15}/> Load identity</button>}
+      </section>
+      <section style={panel}>
+        <h2 style={heading}><KeyRound size={19}/> {identity?.pin_configured?"Change your PIN":"Set your PIN"}</h2>
+        <p style={muted}>Use 6–12 digits. Your PIN is stored as a secure one-way hash; it is never shown to staff during verification.</p>
+        <div style={fields}>
+          <label style={field}>New PIN<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={pin} onChange={e=>setPin(e.target.value.replace(/\\D/g,""))} style={input} placeholder="6–12 digits"/></label>
+          <label style={field}>Confirm PIN<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={confirmPin} onChange={e=>setConfirmPin(e.target.value.replace(/\\D/g,""))} style={input} placeholder="Enter it again"/></label>
+        </div>
+        <button type="button" disabled={busy||pin.length<6||confirmPin.length<6} onClick={()=>void savePin()} style={primary}>{busy?"Saving…":identity?.pin_configured?"Update PIN":"Set PIN"}</button>
+      </section>
+      <section style={panel}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}><h2 style={heading}>My digital cards</h2><button type="button" style={secondary} onClick={()=>void load()}><RefreshCw size={15}/> Refresh</button></div>
+        {cards.length===0?<p style={muted}>No active digital cards are linked to your account yet. Your school administrator will issue your card.</p>:cards.map(card=><article key={card.id} style={cardRow}>
+          <div><strong style={{color:"#30243b"}}>{card.card_number}</strong><p style={muted}>{card.category} · {card.status}</p><small style={{color:"#777"}}>Issued {new Date(card.issued_at).toLocaleDateString()}</small></div>
+          <button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(card.qr_token)}><Copy size={15}/> Copy QR credential</button>
+        </article>)}
+        <p style={muted}>QR credential presentation and printable card design are being completed. Never post your QR credential publicly.</p>
+      </section>
+    </main>
+  </AppShell>;
+}
+
+const panel:React.CSSProperties={background:"#fff",border:"1px solid #e9e3ee",borderRadius:14,padding:20,marginBottom:16};
+const heading:React.CSSProperties={display:"flex",alignItems:"center",gap:9,color:"#30243b",fontSize:18,margin:"0 0 12px"};
+const muted:React.CSSProperties={color:"#6b6472",fontSize:13,lineHeight:1.6};
+const fields:React.CSSProperties={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12,margin:"14px 0"};
+const field:React.CSSProperties={display:"grid",gap:6,color:"#51475b",fontSize:13,fontWeight:600};
+const input:React.CSSProperties={padding:11,border:"1px solid #ded6e5",borderRadius:8,color:"#30243b",background:"#fff"};
+const primary:React.CSSProperties={padding:"10px 16px",border:0,borderRadius:8,background:"#593d72",color:"#fff",fontWeight:700,cursor:"pointer"};
+const secondary:React.CSSProperties={display:"inline-flex",alignItems:"center",gap:7,padding:"8px 12px",border:"1px solid #ded6e5",borderRadius:8,background:"#fff",color:"#49385a",cursor:"pointer"};
+const cardRow:React.CSSProperties={display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"12px 0",borderTop:"1px solid #eee9f2"};
