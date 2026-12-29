@@ -1,7 +1,7 @@
 """Add READS identity credentials, ID cards and school-scoped service controls.
 
 Revision ID: e4f7a2c9d610
-Revises: c5e7a9b1d3f6, c8d9e1f2a3b4
+Revises: d8f2a6c9b1e4
 Create Date: 2026-12-29
 """
 from typing import Sequence, Union
@@ -9,7 +9,7 @@ from typing import Sequence, Union
 from alembic import op
 
 revision: str = "e4f7a2c9d610"
-down_revision: Union[str, Sequence[str], None] = ("c5e7a9b1d3f6", "c8d9e1f2a3b4")
+down_revision: Union[str, Sequence[str], None] = "d8f2a6c9b1e4"
 branch_labels = None
 depends_on = None
 
