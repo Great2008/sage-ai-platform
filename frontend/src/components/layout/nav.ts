@@ -6,7 +6,8 @@ import {
 export type NavItem = { href: string; label: string; hint: string; Icon: LucideIcon };
 
 const HOME: NavItem = { href: "/", label: "Home", hint: "Your overview", Icon: LayoutDashboard };
-const MY_ID: NavItem = { href: "/identity", label: "My READS ID", hint: "View your identity and manage your PIN", Icon: CreditCard };\nconst ID_CARDS: NavItem = { href: "/admin/id-cards", label: "ID Cards & Access", hint: "Issue cards and manage school services", Icon: CreditCard };
+const MY_ID: NavItem = { href: "/identity", label: "My READS ID", hint: "View your identity and manage your PIN", Icon: CreditCard };
+const ID_CARDS: NavItem = { href: "/admin/id-cards", label: "ID Cards & Access", hint: "Issue cards and manage school services", Icon: CreditCard };
 const STUDENTS: NavItem = { href: "/admin/students", label: "Students", hint: "List, requests and school code", Icon: Users };
 const CLASSES: NavItem = { href: "/admin/academic", label: "Classes", hint: "Sessions, classes and teachers", Icon: School };
 const STUDIO: NavItem = { href: "/teacher/content", label: "Content Studio", hint: "Write and submit lessons", Icon: FilePenLine };
