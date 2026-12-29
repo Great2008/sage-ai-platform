@@ -177,6 +177,7 @@ export default function IdCardsPage() {
           {tempCredential&&<div style={{marginTop:12,padding:12,background:"#f7f4fa",borderRadius:10,overflowWrap:"anywhere"}}><strong>Temporary credential — shown once</strong><p>{tempCredential}</p><button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(tempCredential)}>Copy credential</button></div>}
         </section>
 
+        <section style={panel}>
           <h2 style={heading}>Child collector approvals</h2>
           <p style={muted}>Parents can request a temporary collector credential for a specific child. The credential remains unusable until the school approves it.</p>
           {collectorRequests.length===0?<p style={muted}>No collector requests have been submitted.</p>:collectorRequests.map(item=><article key={item.id} style={cardRow}>
