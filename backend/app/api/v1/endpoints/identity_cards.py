@@ -543,11 +543,13 @@ def decode_qr_token(token: str) -> UUID:
 def verify_card_qr(body: VerifyQRRequest, db: Session = Depends(get_authenticated_db)):
     staff = actor_for(db, ("institution_admin", "teacher"))
     card_id = decode_qr_token(body.qr_token)
-    card = db.execute(text("""SELECT id,auth_user_id,category,status,expires_at,institution_id
+    card = db.execute(text("""SELECT reads_id_cards.id,reads_id_cards.auth_user_id,reads_id_cards.category,
+        reads_id_cards.status,reads_id_cards.expires_at,reads_id_cards.institution_id,parent.full_name
         FROM public.reads_id_cards
-        WHERE id=:id AND (
+        LEFT JOIN public.users parent ON parent.auth_user_id=reads_id_cards.auth_user_id
+        WHERE reads_id_cards.id=:id AND (
           institution_id=:school OR
-          (category='parent' AND institution_id IS NULL AND EXISTS (
+          (reads_id_cards.category='parent' AND reads_id_cards.institution_id IS NULL AND EXISTS (
             SELECT 1 FROM public.reads_guardian_school_access ga
             WHERE ga.guardian_auth_user_id=reads_id_cards.auth_user_id
               AND ga.institution_id=:school AND ga.status='active'
@@ -600,6 +602,6 @@ def verify_card_qr(body: VerifyQRRequest, db: Session = Depends(get_authenticate
                 "pickup_challenge_id":str(challenge_id) if challenge_id else None})
         if body.service_code == "child_pickup":
             db.commit()
-    return {"verified":True,"category":card["category"],"children":children,
+    return {"verified":True,"category":card["category"],"full_name":card["full_name"],"children":children,
             "service_code":body.service_code,"school_id":str(staff.institution_id),
             "card_status":"active"}
