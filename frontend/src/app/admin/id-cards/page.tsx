@@ -47,7 +47,8 @@ export default function IdCardsPage() {
         getAuthenticatedProfile(),getInstitutionMembers("student"),getInstitutionMembers("teacher"),
         sageApiFetch<{cards:Card[]}>("/api/v1/identity/cards"),
         sageApiFetch<{services:Service[]}>("/api/v1/identity/services"),
-        sageApiFetch<{requests:CollectorRequest[]}>("/api/v1/identity/collectors/pending"),\n        sageApiFetch<{credentials:TemporaryStaffCredential[]}>("/api/v1/identity/temporary-staff"),
+        sageApiFetch<{requests:CollectorRequest[]}>("/api/v1/identity/collectors/pending"),
+        sageApiFetch<{credentials:TemporaryStaffCredential[]}>("/api/v1/identity/temporary-staff"),
       ]);
       setRole(profile.role);
       setStudents(studentResult.members); setStaff(staffResult.members);
