@@ -120,6 +120,28 @@ def upgrade() -> None:
       USING (auth_user_id::text = current_setting('sage.auth_user_id', true))
       WITH CHECK (auth_user_id::text = current_setting('sage.auth_user_id', true));
 
+
+    CREATE POLICY reads_identity_school_admin_select ON public.reads_identity_credentials
+      FOR SELECT TO sage_app
+      USING (EXISTS (
+        SELECT 1 FROM public.users target
+        JOIN public.users admin ON admin.institution_id = target.institution_id
+        WHERE target.auth_user_id = reads_identity_credentials.auth_user_id
+          AND admin.auth_user_id::text = current_setting('sage.auth_user_id', true)
+          AND admin.is_active = true AND admin.role = 'institution_admin'
+          AND target.is_active = true
+      ));
+    CREATE POLICY reads_identity_school_admin_insert ON public.reads_identity_credentials
+      FOR INSERT TO sage_app
+      WITH CHECK (EXISTS (
+        SELECT 1 FROM public.users target
+        JOIN public.users admin ON admin.institution_id = target.institution_id
+        WHERE target.auth_user_id = reads_identity_credentials.auth_user_id
+          AND admin.auth_user_id::text = current_setting('sage.auth_user_id', true)
+          AND admin.is_active = true AND admin.role = 'institution_admin'
+          AND target.is_active = true AND target.role IN ('student','teacher')
+      ));
+
     CREATE POLICY reads_cards_owner_select ON public.reads_id_cards
       FOR SELECT TO sage_app
       USING (auth_user_id::text = current_setting('sage.auth_user_id', true));
