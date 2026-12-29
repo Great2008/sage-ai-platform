@@ -300,10 +300,11 @@ def issue_temporary_staff(body: TemporaryStaffRequest, db: Session = Depends(get
         raise HTTPException(422,"One or more temporary staff services are not permitted.")
     target = db.execute(text("""SELECT c.auth_user_id,u.full_name
         FROM public.reads_identity_credentials c JOIN public.users u ON u.auth_user_id=c.auth_user_id
-        WHERE c.reads_user_id=:reads_id AND u.is_active=true"""),
-        {"reads_id":body.reads_user_id}).mappings().first()
+        WHERE c.reads_user_id=:reads_id AND u.is_active=true
+          AND u.institution_id=:school AND u.role='teacher'"""),
+        {"reads_id":body.reads_user_id,"school":admin.institution_id}).mappings().first()
     if not target:
-        raise HTTPException(404,"An active READS account with that User ID was not found.")
+        raise HTTPException(404,"An active staff account in this school with that READS User ID was not found.")
     credential = secrets.token_urlsafe(32)
     digest = hashlib.sha256(credential.encode()).hexdigest()
     row = db.execute(text("""INSERT INTO public.reads_temporary_credentials
