@@ -122,6 +122,93 @@ def upgrade() -> None:
           ) AND ga.status='active'
       ));
 
+    CREATE FUNCTION public.sage_sync_guardian_identity(
+      p_auth_user_id uuid, p_email text, p_full_name text, p_links jsonb
+    ) RETURNS TABLE(out_reads_user_id text,out_card_id uuid,out_card_number text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, public, pg_temp AS $sage$
+    DECLARE
+      v_user public.users%ROWTYPE;
+      v_reads_id text;
+      v_card_id uuid;
+      v_card_number text;
+      v_item jsonb;
+      v_school uuid;
+      v_guardian_link uuid;
+      v_school_link uuid;
+      v_active_guardian_links uuid[] := ARRAY[]::uuid[];
+    BEGIN
+      INSERT INTO public.users(id,auth_user_id,institution_id,full_name,email,role,is_active)
+      VALUES(gen_random_uuid(),p_auth_user_id,NULL,coalesce(nullif(btrim(p_full_name),''),'READS Parent'),
+             lower(btrim(p_email)),'guardian',true)
+      ON CONFLICT(auth_user_id) DO NOTHING;
+
+      SELECT * INTO v_user FROM public.users WHERE auth_user_id=p_auth_user_id FOR UPDATE;
+      IF NOT FOUND OR v_user.institution_id IS NOT NULL OR v_user.role NOT IN ('guardian','student') THEN
+        RAISE EXCEPTION 'guardian_identity_conflict' USING ERRCODE='23514';
+      END IF;
+      IF v_user.role <> 'guardian' THEN
+        UPDATE public.users SET role='guardian',
+          full_name=coalesce(nullif(btrim(p_full_name),''),full_name),
+          email=lower(btrim(p_email)),is_active=true
+        WHERE auth_user_id=p_auth_user_id;
+      END IF;
+
+      INSERT INTO public.reads_identity_credentials(auth_user_id,reads_user_id)
+      VALUES(p_auth_user_id,'RDS-' || upper(encode(gen_random_bytes(5),'hex')))
+      ON CONFLICT(auth_user_id) DO NOTHING;
+      SELECT reads_user_id INTO v_reads_id FROM public.reads_identity_credentials
+      WHERE auth_user_id=p_auth_user_id;
+
+      SELECT id,card_number INTO v_card_id,v_card_number
+      FROM public.reads_id_cards
+      WHERE auth_user_id=p_auth_user_id AND category='parent'
+        AND institution_id IS NULL AND status='active'
+        AND (expires_at IS NULL OR expires_at>now())
+      ORDER BY issued_at DESC LIMIT 1;
+      IF v_card_id IS NULL THEN
+        v_card_id := gen_random_uuid();
+        v_card_number := 'FAM-' || upper(encode(gen_random_bytes(6),'hex'));
+        INSERT INTO public.reads_id_cards(id,auth_user_id,institution_id,category,card_number,created_by)
+        VALUES(v_card_id,p_auth_user_id,NULL,'parent',v_card_number,p_auth_user_id);
+      END IF;
+
+      FOR v_item IN SELECT value FROM jsonb_array_elements(coalesce(p_links,'[]'::jsonb))
+      LOOP
+        v_guardian_link := (v_item->>'guardian_link_ref')::uuid;
+        v_school_link := (v_item->>'school_link_ref')::uuid;
+        SELECT institution_id INTO v_school FROM public.knova_link_requests
+        WHERE link_ref=v_school_link AND status='active';
+        IF v_school IS NOT NULL THEN
+          INSERT INTO public.reads_guardian_school_access
+            (guardian_auth_user_id,child_auth_user_id,institution_id,knova_link_ref,guardian_link_ref,status,verified_at,updated_at)
+          VALUES(p_auth_user_id,(v_item->>'child_auth_user_id')::uuid,v_school,v_school_link,v_guardian_link,'active',now(),now())
+          ON CONFLICT(guardian_auth_user_id,child_auth_user_id,institution_id)
+          DO UPDATE SET knova_link_ref=EXCLUDED.knova_link_ref,
+            guardian_link_ref=EXCLUDED.guardian_link_ref,status='active',
+            verified_at=now(),updated_at=now();
+          IF NOT (v_guardian_link = ANY(v_active_guardian_links)) THEN
+            v_active_guardian_links := array_append(v_active_guardian_links,v_guardian_link);
+          END IF;
+        END IF;
+        v_school := NULL;
+      END LOOP;
+
+      UPDATE public.reads_guardian_school_access ga
+      SET status='revoked',updated_at=now()
+      WHERE ga.guardian_auth_user_id=p_auth_user_id AND ga.status='active'
+        AND (
+          NOT (ga.guardian_link_ref = ANY(v_active_guardian_links))
+          OR NOT EXISTS (SELECT 1 FROM public.knova_link_requests lr
+                         WHERE lr.link_ref=ga.knova_link_ref AND lr.status='active')
+        );
+
+      RETURN QUERY SELECT v_reads_id,v_card_id,v_card_number;
+    END
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_sync_guardian_identity(uuid,text,text,jsonb) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_sync_guardian_identity(uuid,text,text,jsonb) TO sage_app;
+
     CREATE POLICY reads_cards_parent_school_staff_select
       ON public.reads_id_cards FOR SELECT TO sage_app
       USING (category='parent' AND institution_id IS NULL AND EXISTS (
