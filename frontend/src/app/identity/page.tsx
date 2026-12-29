@@ -29,7 +29,7 @@ export default function MyReadsIdentityPage() {
   },[]);
   useEffect(()=>{void load();},[load]);
 
-  async async function savePin(){
+  async function savePin(){
     setError("");setNotice("");
     if(!/^\d{6,12}$/.test(pin)){setError("PIN must contain 6 to 12 digits.");return;}
     if(pin!==confirmPin){setError("The PIN entries do not match.");return;}
