@@ -548,7 +548,7 @@ def verify_card_qr(body: VerifyQRRequest, db: Session = Depends(get_authenticate
         FROM public.reads_id_cards
         LEFT JOIN public.users parent ON parent.auth_user_id=reads_id_cards.auth_user_id
         WHERE reads_id_cards.id=:id AND (
-          institution_id=:school OR
+          reads_id_cards.institution_id=:school OR
           (reads_id_cards.category='parent' AND reads_id_cards.institution_id IS NULL AND EXISTS (
             SELECT 1 FROM public.reads_guardian_school_access ga
             WHERE ga.guardian_auth_user_id=reads_id_cards.auth_user_id
