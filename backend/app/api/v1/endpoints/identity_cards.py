@@ -209,7 +209,8 @@ def issue_card(body: IssueCardRequest, db: Session = Depends(get_authenticated_d
     except HTTPException as error:
         if error.status_code != 503:
             raise
-        token = None\n    return {"card":{"id":str(card_id),"card_number":number,"user_id":identity["reads_user_id"],"category":body.category,"status":"active","expires_at":body.expires_at},"qr_token":token}
+        token = None
+    return {"card":{"id":str(card_id),"card_number":number,"user_id":identity["reads_user_id"],"category":body.category,"status":"active","expires_at":body.expires_at},"qr_token":token}
 
 @router.get("/identity/cards")
 def school_cards(db: Session = Depends(get_authenticated_db)):
