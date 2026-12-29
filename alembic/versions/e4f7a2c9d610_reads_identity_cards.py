@@ -177,6 +177,29 @@ def upgrade() -> None:
           AND is_active = true AND role = 'institution_admin'
       ));
 
+
+    CREATE FUNCTION public.sage_can_access_school(target_institution_id uuid)
+    RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = public, pg_temp AS $
+      SELECT EXISTS (
+        SELECT 1 FROM public.users actor
+        WHERE actor.auth_user_id::text = current_setting('sage.auth_user_id', true)
+          AND actor.institution_id = target_institution_id
+          AND actor.is_active = true AND actor.role IN ('institution_admin','teacher')
+      )
+    $;
+    REVOKE ALL ON FUNCTION public.sage_can_access_school(uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_can_access_school(uuid) TO sage_app;
+
+    CREATE POLICY reads_cards_school_staff_select ON public.reads_id_cards
+      FOR SELECT TO sage_app
+      USING (public.sage_can_access_school(institution_id));
+
+    CREATE POLICY reads_services_school_staff_select ON public.reads_school_service_permissions
+      FOR SELECT TO sage_app
+      USING (public.sage_can_access_school(institution_id));
+
+
     CREATE POLICY reads_events_school_admin ON public.reads_id_card_events
       FOR SELECT TO sage_app
       USING (institution_id IN (
