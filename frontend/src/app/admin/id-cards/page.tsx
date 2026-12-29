@@ -165,7 +165,6 @@ export default function IdCardsPage() {
         </section>
 
         <section style={panel}>
-        <section style={panel}>
           <h2 style={heading}>Temporary staff credentials</h2>
           <p style={muted}>Issue a time-limited credential to a registered READS account. Access is restricted to the services selected below and can be limited by number of uses.</p>
           <div style={fields}>
