@@ -142,6 +142,25 @@ def identity_me(db: Session = Depends(get_authenticated_db)):
     item = ensure_identity(db, auth_id)
     return {"user_id":item["reads_user_id"],"pin_configured":item["pin_set_at"] is not None}
 
+@router.post("/identity/me/cards/{card_id}/report-lost")
+def report_lost_card(card_id: UUID, db: Session = Depends(get_authenticated_db)):
+    auth_id = UUID(str(db.info["sage_claims"]["sub"]))
+    card = db.execute(text("""UPDATE public.reads_id_cards
+        SET status='revoked',revoked_at=now()
+        WHERE id=:id AND auth_user_id=:uid AND status='active'
+        RETURNING id,institution_id,category,card_number"""),
+        {"id":card_id,"uid":auth_id}).mappings().first()
+    if not card:
+        raise HTTPException(404,"Active card not found on your account.")
+    db.execute(text("""INSERT INTO public.reads_id_card_events
+        (card_id,institution_id,actor_auth_user_id,event_type,details)
+        VALUES(:id,:school,:actor,'revoked',jsonb_build_object('reason','owner_reported_lost'))"""),
+        {"id":card["id"],"school":card["institution_id"],"actor":auth_id})
+    db.commit()
+    return {"reported":True,"card_id":str(card["id"]),"status":"revoked",
+            "message":"The card has been revoked. Contact your school for a replacement."}
+
+
 @router.put("/identity/me/pin")
 def identity_set_pin(body: PinRequest, db: Session = Depends(get_authenticated_db)):
     auth_id = UUID(str(db.info["sage_claims"]["sub"]))
