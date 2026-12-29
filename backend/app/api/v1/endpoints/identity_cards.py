@@ -63,6 +63,11 @@ def ensure_identity(db: Session, auth_id: UUID):
         reads_id = "RDS-" + secrets.token_hex(5).upper()
         try:
             db.execute(text("INSERT INTO public.reads_identity_credentials(auth_user_id,reads_user_id) VALUES(:uid,:rid) ON CONFLICT(auth_user_id) DO NOTHING"), {"uid":auth_id,"rid":reads_id})
+            db.commit()
+            claims = db.info.get("sage_claims", {})
+            if claims.get("sub"):
+                db.execute(text("SELECT set_config('sage.auth_user_id', :uid, true)"),
+                           {"uid": str(UUID(str(claims["sub"])))})
             break
         except Exception:
             db.rollback()
