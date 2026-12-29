@@ -1,5 +1,5 @@
 import base64, binascii, hashlib, hmac, json, secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -38,6 +38,22 @@ class VerifyQRRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     qr_token: str = Field(min_length=40, max_length=200)
     service_code: str = Field(pattern=r"^(attendance|library|examinations|facilities|learning_resources|school_activities|child_pickup)$")
+
+
+
+class TemporaryStaffRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reads_user_id: str = Field(pattern=r"^RDS-[A-F0-9]{10}$")
+    valid_from: datetime
+    valid_until: datetime
+    services: list[str] = Field(min_length=1, max_length=8)
+    max_uses: int | None = Field(default=None, ge=1, le=500)
+
+
+class VerifyTemporaryStaffRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    credential: str = Field(min_length=32, max_length=200)
+    service_code: str = Field(pattern=r"^(attendance|library|examinations|facilities|learning_resources|school_activities)$")
 
 
 class CollectorStatusRequest(BaseModel):
@@ -270,6 +286,77 @@ def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authentica
             "children": children, "service_code": body.service_code,
             "verification_method": "user_id_pin"}
 
+
+
+
+@router.post("/identity/temporary-staff",status_code=status.HTTP_201_CREATED)
+def issue_temporary_staff(body: TemporaryStaffRequest, db: Session = Depends(get_authenticated_db)):
+    admin = actor_for(db)
+    now = datetime.now(timezone.utc)
+    if body.valid_from.tzinfo is None or body.valid_until.tzinfo is None or body.valid_from < now or body.valid_until <= body.valid_from or body.valid_until > body.valid_from + timedelta(days=30):
+        raise HTTPException(422,"Temporary staff credentials must have a future validity window of no more than 30 days.")
+    allowed = {"attendance","library","examinations","facilities","learning_resources","school_activities"}
+    if not set(body.services).issubset(allowed):
+        raise HTTPException(422,"One or more temporary staff services are not permitted.")
+    target = db.execute(text("""SELECT c.auth_user_id,u.full_name
+        FROM public.reads_identity_credentials c JOIN public.users u ON u.auth_user_id=c.auth_user_id
+        WHERE c.reads_user_id=:reads_id AND u.is_active=true"""),
+        {"reads_id":body.reads_user_id}).mappings().first()
+    if not target:
+        raise HTTPException(404,"An active READS account with that User ID was not found.")
+    credential = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(credential.encode()).hexdigest()
+    row = db.execute(text("""INSERT INTO public.reads_temporary_credentials
+        (institution_id,category,subject_auth_user_id,credential_hash,permissions,valid_from,valid_until,max_uses,created_by)
+        VALUES(:school,'temporary_staff',:subject,:digest,CAST(:permissions AS jsonb),:start,:end,:max_uses,:actor)
+        RETURNING id,valid_until"""),
+        {"school":admin.institution_id,"subject":target["auth_user_id"],"digest":digest,
+         "permissions":json.dumps({"services":body.services}),"start":body.valid_from,
+         "end":body.valid_until,"max_uses":body.max_uses,"actor":admin.auth_user_id}).mappings().one()
+    db.execute(text("""INSERT INTO public.reads_id_card_events
+        (institution_id,actor_auth_user_id,event_type,details)
+        VALUES(:school,:actor,'issued',jsonb_build_object('credential_type','temporary_staff',
+          'subject_auth_user_id',:subject,'services',CAST(:services AS jsonb)))"""),
+        {"school":admin.institution_id,"actor":admin.auth_user_id,
+         "subject":str(target["auth_user_id"]),"services":json.dumps(body.services)})
+    db.commit()
+    return {"credential_id":str(row["id"]),"temporary_staff_name":target["full_name"],
+        "credential":credential,"valid_until":row["valid_until"],
+        "services":body.services,"max_uses":body.max_uses}
+
+
+@router.post("/identity/verify-temporary-staff")
+def verify_temporary_staff(body: VerifyTemporaryStaffRequest, db: Session = Depends(get_authenticated_db)):
+    staff = actor_for(db,("institution_admin","teacher"))
+    digest = hashlib.sha256(body.credential.encode()).hexdigest()
+    row = db.execute(text("""SELECT t.id,t.subject_auth_user_id,t.permissions,t.uses,t.max_uses,
+        t.valid_from,t.valid_until,t.status,u.full_name
+        FROM public.reads_temporary_credentials t
+        JOIN public.users u ON u.auth_user_id=t.subject_auth_user_id
+        WHERE t.credential_hash=:digest AND t.institution_id=:school
+          AND t.category='temporary_staff' AND t.status='active'
+          AND t.valid_from<=now() AND t.valid_until>now()
+          AND (t.max_uses IS NULL OR t.uses<t.max_uses)
+        FOR UPDATE OF t"""),{"digest":digest,"school":staff.institution_id}).mappings().first()
+    if not row:
+        raise HTTPException(403,"This temporary staff credential is invalid, expired, revoked or exhausted.")
+    if body.service_code not in (row["permissions"] or {}).get("services",[]):
+        raise HTTPException(403,"This temporary credential is not authorised for the selected service.")
+    updated = db.execute(text("""UPDATE public.reads_temporary_credentials
+        SET uses=uses+1,status=CASE WHEN max_uses IS NOT NULL AND uses+1>=max_uses THEN 'exhausted' ELSE status END
+        WHERE id=:id RETURNING uses,max_uses,status"""),{"id":row["id"]}).mappings().one()
+    db.execute(text("""INSERT INTO public.reads_id_card_events
+        (institution_id,actor_auth_user_id,event_type,service_code,outcome,details)
+        VALUES(:school,:actor,'verified',:service,'success',
+          jsonb_build_object('credential_type','temporary_staff','credential_id',:id,
+            'subject_auth_user_id',:subject,'uses',:uses,'status',:status))"""),
+        {"school":staff.institution_id,"actor":staff.auth_user_id,"service":body.service_code,
+         "id":str(row["id"]),"subject":str(row["subject_auth_user_id"]),
+         "uses":updated["uses"],"status":updated["status"]})
+    db.commit()
+    return {"verified":True,"name":row["full_name"],"service_code":body.service_code,
+        "uses_remaining":None if updated["max_uses"] is None else updated["max_uses"]-updated["uses"],
+        "credential_status":updated["status"]}
 
 
 @router.get("/identity/collectors/pending")
