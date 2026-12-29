@@ -59,10 +59,10 @@ export default function IdCardsPage() {
     if(!memberId)return;
     setBusy(true);setError("");setNotice("");setIssuedQr("");
     try {
-      const result=await sageApiFetch<{card:{card_number:string};qr_token:string}>("/api/v1/identity/cards",{
+      const result=await sageApiFetch<{card:{card_number:string};qr_token:string|null}>("/api/v1/identity/cards",{
         method:"POST",body:JSON.stringify({user_id:memberId,category}),
       });
-      setIssuedQr(result.qr_token);setNotice("ID card issued. Save or print the QR credential now. Digital ID presentation in the student/staff portals is still being completed.");
+      setIssuedQr(result.qr_token??"");setNotice(result.qr_token?"ID card issued. Save or print the QR credential now.":"ID card issued. Set SAGE_ID_QR_SECRET in the backend before QR credentials can be generated.");
       setMemberId("");await load();
     } catch(e){setError(e instanceof Error?e.message:"Could not issue card.");}
     finally{setBusy(false);}
