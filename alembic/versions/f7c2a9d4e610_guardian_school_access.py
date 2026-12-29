@@ -90,6 +90,38 @@ def upgrade() -> None:
           AND is_active=true AND role='institution_admin'
       ));
 
+    CREATE POLICY reads_identity_guardian_school_staff_select
+      ON public.reads_identity_credentials FOR SELECT TO sage_app
+      USING (EXISTS (
+        SELECT 1 FROM public.reads_guardian_school_access ga
+        WHERE ga.guardian_auth_user_id=reads_identity_credentials.auth_user_id
+          AND ga.institution_id IN (
+            SELECT institution_id FROM public.users
+            WHERE auth_user_id::text=current_setting('sage.auth_user_id',true)
+              AND is_active=true AND role IN ('institution_admin','teacher')
+          ) AND ga.status='active'
+      ));
+    CREATE POLICY reads_identity_guardian_school_staff_update
+      ON public.reads_identity_credentials FOR UPDATE TO sage_app
+      USING (EXISTS (
+        SELECT 1 FROM public.reads_guardian_school_access ga
+        WHERE ga.guardian_auth_user_id=reads_identity_credentials.auth_user_id
+          AND ga.institution_id IN (
+            SELECT institution_id FROM public.users
+            WHERE auth_user_id::text=current_setting('sage.auth_user_id',true)
+              AND is_active=true AND role IN ('institution_admin','teacher')
+          ) AND ga.status='active'
+      ))
+      WITH CHECK (EXISTS (
+        SELECT 1 FROM public.reads_guardian_school_access ga
+        WHERE ga.guardian_auth_user_id=reads_identity_credentials.auth_user_id
+          AND ga.institution_id IN (
+            SELECT institution_id FROM public.users
+            WHERE auth_user_id::text=current_setting('sage.auth_user_id',true)
+              AND is_active=true AND role IN ('institution_admin','teacher')
+          ) AND ga.status='active'
+      ));
+
     CREATE POLICY reads_cards_parent_school_staff_select
       ON public.reads_id_cards FOR SELECT TO sage_app
       USING (category='parent' AND institution_id IS NULL AND EXISTS (
