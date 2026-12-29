@@ -19,6 +19,8 @@ class Settings(BaseSettings):
 
     SUPABASE_URL: str | None = None
     GEMINI_API_KEY: str | None = None
+    # Keep stable across deployments; minimum 32 characters.
+    SAGE_ID_QR_SECRET: str | None = None
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     model_config = SettingsConfigDict(
