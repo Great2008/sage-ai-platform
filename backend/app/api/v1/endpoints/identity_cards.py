@@ -204,7 +204,12 @@ def issue_card(body: IssueCardRequest, db: Session = Depends(get_authenticated_d
     db.execute(text("""INSERT INTO public.reads_id_card_events(card_id,institution_id,actor_auth_user_id,event_type)
       VALUES(:id,:school,:actor,'issued')"""),{"id":card_id,"school":admin.institution_id,"actor":admin.auth_user_id})
     db.commit()
-    try:\n        token = qr_for(card_id)\n    except HTTPException as error:\n        if error.status_code != 503:\n            raise\n        token = None\n    return {"card":{"id":str(card_id),"card_number":number,"user_id":identity["reads_user_id"],"category":body.category,"status":"active","expires_at":body.expires_at},"qr_token":token}
+    try:
+        token = qr_for(card_id)
+    except HTTPException as error:
+        if error.status_code != 503:
+            raise
+        token = None\n    return {"card":{"id":str(card_id),"card_number":number,"user_id":identity["reads_user_id"],"category":body.category,"status":"active","expires_at":body.expires_at},"qr_token":token}
 
 @router.get("/identity/cards")
 def school_cards(db: Session = Depends(get_authenticated_db)):
