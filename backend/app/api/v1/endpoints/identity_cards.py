@@ -167,20 +167,27 @@ def card_status(card_id: UUID, body: StatusRequest, db: Session = Depends(get_au
 @router.post("/identity/verify-pin")
 def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authenticated_db)):
     """Cardless identity verification for active SAGE students and permanent staff."""
-    admin = actor_for(db)  # restricted to school administrators until delegated verifier roles are defined
+    admin = actor_for(db, ("institution_admin", "teacher"))
     if body.service_code == "child_pickup":
         raise HTTPException(409, "Child pickup requires guardian-authorised collector verification and staff handover.")
     row = db.execute(text("""SELECT c.auth_user_id,c.reads_user_id,c.pin_hash,c.pin_failed_attempts,
         c.pin_locked_until,u.full_name,u.role
         FROM public.reads_identity_credentials c
         JOIN public.users u ON u.auth_user_id=c.auth_user_id
-        WHERE c.reads_user_id=:reads_id AND u.institution_id=:school
-          AND u.is_active=true AND u.role IN ('student','teacher')
+        WHERE c.reads_user_id=:reads_id AND u.is_active=true
+          AND (
+            (u.institution_id=:school AND u.role IN ('student','teacher'))
+            OR (u.institution_id IS NULL AND u.role='guardian' AND EXISTS (
+              SELECT 1 FROM public.reads_guardian_school_access ga
+              WHERE ga.guardian_auth_user_id=c.auth_user_id
+                AND ga.institution_id=:school AND ga.status='active'
+            ))
+          )
         FOR UPDATE OF c"""),
         {"reads_id": body.user_id, "school": admin.institution_id}).mappings().first()
     if not row or not row["pin_hash"]:
         raise HTTPException(401, "READS User ID or PIN is incorrect.")
-    category = "staff" if row["role"] == "teacher" else "student"
+    category = "parent" if row["role"] == "guardian" else ("staff" if row["role"] == "teacher" else "student")
     enabled = db.execute(text("""SELECT enabled FROM public.reads_school_service_permissions
         WHERE institution_id=:school AND service_code=:service AND audience=:audience"""),
         {"school": admin.institution_id, "service": body.service_code, "audience": category}).scalar()
