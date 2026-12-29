@@ -145,11 +145,8 @@ def identity_me(db: Session = Depends(get_authenticated_db)):
 @router.post("/identity/me/cards/{card_id}/report-lost")
 def report_lost_card(card_id: UUID, db: Session = Depends(get_authenticated_db)):
     auth_id = UUID(str(db.info["sage_claims"]["sub"]))
-    card = db.execute(text("""UPDATE public.reads_id_cards
-        SET status='revoked',revoked_at=now()
-        WHERE id=:id AND auth_user_id=:uid AND status='active'
-        RETURNING id,institution_id,category,card_number"""),
-        {"id":card_id,"uid":auth_id}).mappings().first()
+    card = db.execute(text("""SELECT * FROM public.sage_report_lost_card(:id)"""),
+        {"id":card_id}).mappings().first()
     if not card:
         raise HTTPException(404,"Active card not found on your account.")
     db.execute(text("""INSERT INTO public.reads_id_card_events
