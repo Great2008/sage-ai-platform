@@ -80,7 +80,7 @@ class ReadsIdentityValidationTests(unittest.TestCase):
     def test_temporary_staff_permissions_exclude_child_pickup(self):
         from app.api.v1.endpoints.identity_cards import TemporaryStaffRequest
         request = TemporaryStaffRequest(
-            reads_user_id="RDS-0123456789",
+            staff_name="Temporary Invigilator",
             valid_from="2026-12-30T08:00:00Z",
             valid_until="2026-12-31T08:00:00Z",
             services=["attendance"],
