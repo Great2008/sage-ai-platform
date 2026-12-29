@@ -356,6 +356,35 @@ def confirm_pickup(body: ConfirmPickupRequest, db: Session = Depends(get_authent
     staff = actor_for(db,("institution_admin","teacher"))
     if not body.confirmed:
         raise HTTPException(422,"Staff confirmation is required to complete child handover.")
+    if body.authorization_id is None:
+        parent_challenge = db.execute(text("""UPDATE public.reads_pickup_verification_challenges
+            SET consumed_at=now()
+            WHERE id=:challenge AND institution_id=:school AND actor_auth_user_id=:actor
+              AND authorization_id IS NULL AND consumed_at IS NULL AND expires_at>now()
+            RETURNING guardian_auth_user_id,child_auth_user_id"""),
+            {"challenge":body.challenge_id,"school":staff.institution_id,
+             "actor":staff.auth_user_id}).mappings().first()
+        if not parent_challenge:
+            raise HTTPException(409,"The parent pickup verification expired or has already been used. Verify the parent again.")
+        authorised = db.execute(text("""SELECT EXISTS(
+            SELECT 1 FROM public.reads_guardian_school_access
+            WHERE guardian_auth_user_id=:guardian AND child_auth_user_id=:child
+              AND institution_id=:school AND status='active')"""),
+            {"guardian":parent_challenge["guardian_auth_user_id"],
+             "child":parent_challenge["child_auth_user_id"],
+             "school":staff.institution_id}).scalar()
+        if not authorised:
+            raise HTTPException(403,"This parent is no longer authorised for this child at this school.")
+        db.execute(text("""INSERT INTO public.reads_id_card_events
+            (institution_id,actor_auth_user_id,event_type,service_code,outcome,details)
+            VALUES(:school,:actor,'verified','child_pickup','success',
+              jsonb_build_object('action','parent_handover_confirmed',
+                'guardian_auth_user_id',:guardian,'child_auth_user_id',:child))"""),
+            {"school":staff.institution_id,"actor":staff.auth_user_id,
+             "guardian":str(parent_challenge["guardian_auth_user_id"]),
+             "child":str(parent_challenge["child_auth_user_id"])})
+        db.commit()
+        return {"handover_confirmed":True,"method":"parent_card_or_pin"}
     challenge = db.execute(text("""UPDATE public.reads_pickup_verification_challenges
         SET consumed_at=now()
         WHERE id=:challenge AND authorization_id=:authorization
