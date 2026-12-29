@@ -8,10 +8,11 @@ import { CreditCard, RefreshCw, ShieldCheck } from "lucide-react";
 
 type Card = { id:string; auth_user_id:string; category:string; card_number:string; status:string; issued_at:string; expires_at:string|null; reads_user_id:string|null };
 type Service = { service_code:string; audience:string; enabled:boolean; policy:Record<string,unknown> };
+type CollectorRequest = {id:string;child_name:string|null;collector_name:string|null;valid_from:string;valid_until:string;max_uses:number;uses:number;status:string};
 const SERVICES = [
   ["attendance","Attendance"],["library","Library"],["examinations","Examination verification"],
   ["facilities","School facilities"],["learning_resources","Learning resources"],
-  ["school_activities","School activities"],["child_pickup","Child pickup (pending safeguarding integration)"],
+  ["school_activities","School activities"],["child_pickup","Child pickup (guardian + school authorisation)"],
 ] as const;
 
 export default function IdCardsPage() {
@@ -20,6 +21,7 @@ export default function IdCardsPage() {
   const [staff,setStaff]=useState<InstitutionMember[]>([]);
   const [cards,setCards]=useState<Card[]>([]);
   const [services,setServices]=useState<Service[]>([]);
+  const [collectorRequests,setCollectorRequests]=useState<CollectorRequest[]>([]);
   const [category,setCategory]=useState<"student"|"staff">("student");
   const [memberId,setMemberId]=useState("");
   const [busy,setBusy]=useState(false);
@@ -34,14 +36,15 @@ export default function IdCardsPage() {
   const load=useCallback(async()=>{
     setError("");
     try {
-      const [profile,studentResult,staffResult,cardResult,serviceResult]=await Promise.all([
+      const [profile,studentResult,staffResult,cardResult,serviceResult,collectorResult]=await Promise.all([
         getAuthenticatedProfile(),getInstitutionMembers("student"),getInstitutionMembers("teacher"),
         sageApiFetch<{cards:Card[]}>("/api/v1/identity/cards"),
         sageApiFetch<{services:Service[]}>("/api/v1/identity/services"),
+        sageApiFetch<{requests:CollectorRequest[]}>("/api/v1/identity/collectors/pending"),
       ]);
       setRole(profile.role);
       setStudents(studentResult.members); setStaff(staffResult.members);
-      setCards(cardResult.cards); setServices(serviceResult.services);
+      setCards(cardResult.cards); setServices(serviceResult.services); setCollectorRequests(collectorResult.requests);
     } catch(e) { setError(e instanceof Error?e.message:"Could not load ID card management."); }
   },[]);
   useEffect(()=>{void load();},[load]);
@@ -77,6 +80,13 @@ export default function IdCardsPage() {
     finally{setBusy(false);}
   }
 
+  async function decideCollector(id:string,status:"active"|"rejected"){
+    setBusy(true);setError("");setNotice("");
+    try{await sageApiFetch("/api/v1/identity/collectors/"+id,{method:"PATCH",body:JSON.stringify({status})});setNotice(status==="active"?"Collector authorisation approved.":"Collector request rejected.");await load();}
+    catch(e){setError(e instanceof Error?e.message:"Could not update collector request.");}
+    finally{setBusy(false);}
+  }
+
   async function toggleService(service_code:string,audience:"student"|"staff"|"parent",enabled:boolean){
     setBusy(true);setError("");setNotice("");
     try{
@@ -98,7 +108,7 @@ export default function IdCardsPage() {
       {role!=="institution_admin"?<p style={{color:"#6b6472"}}>Only school administrators can manage ID cards and service permissions.</p>:<>
         <section style={panel}>
           <h2 style={heading}><CreditCard size={19}/> Issue a school ID card</h2>
-          <p style={muted}>Student and staff cards are issued individually. Parent cards will be enabled after verified guardian relationships are connected from KNOVA.</p>
+          <p style={muted}>Student and staff cards are issued individually. Each verified parent receives one family card automatically after KNOVA guardian and school links are synchronised.</p>
           <div style={fields}>
             <label style={field}>Card category<select value={category} onChange={e=>{setCategory(e.target.value as "student"|"staff");setMemberId("");}} style={input}><option value="student">Student</option><option value="staff">Teacher / staff</option></select></label>
             <label style={field}>Select person<select value={memberId} onChange={e=>setMemberId(e.target.value)} style={input}><option value="">Choose a person…</option>{members.map(m=><option key={m.id} value={m.id}>{m.full_name} · {m.email}</option>)}</select></label>
@@ -122,13 +132,22 @@ export default function IdCardsPage() {
         </section>
 
         <section style={panel}>
+          <h2 style={heading}>Child collector approvals</h2>
+          <p style={muted}>Parents can request a temporary collector credential for a specific child. The credential remains unusable until the school approves it.</p>
+          {collectorRequests.length===0?<p style={muted}>No collector requests have been submitted.</p>:collectorRequests.map(item=><article key={item.id} style={cardRow}>
+            <div><strong>{item.collector_name||"Registered collector"}</strong><p style={muted}>For: {item.child_name||"Student"} · {new Date(item.valid_from).toLocaleString()} – {new Date(item.valid_until).toLocaleString()}</p><small style={{color:"#777"}}>Uses: {item.uses}/{item.max_uses} · {item.status}</small></div>
+            {item.status==="pending_school"&&<div style={{display:"flex",gap:8}}><button type="button" disabled={busy} style={primary} onClick={()=>void decideCollector(item.id,"active")}>Approve</button><button type="button" disabled={busy} style={secondary} onClick={()=>void decideCollector(item.id,"rejected")}>Reject</button></div>}
+          </article>)}
+        </section>
+
+        <section style={panel}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}><h2 style={heading}><ShieldCheck size={19}/> School service permissions</h2><button type="button" style={secondary} onClick={()=>void load()}><RefreshCw size={15}/> Refresh</button></div>
-          <p style={muted}>Services are disabled until the school explicitly enables them for a card category. Child pickup remains unavailable until guardian and collector authorisation is integrated.</p>
+          <p style={muted}>Services are disabled until the school explicitly enables them for a card category. Child pickup can be enabled only after the school has established its guardian and collector approval policy.</p>
           <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",textAlign:"left"}}>
             <thead><tr><th style={th}>Service</th><th style={th}>Student</th><th style={th}>Staff</th><th style={th}>Parent</th></tr></thead>
             <tbody>{SERVICES.map(([code,label])=><tr key={code}><td style={td}>{label}</td>{(["student","staff","parent"] as const).map(audience=>{
               const enabled=services.some(s=>s.service_code===code&&s.audience===audience&&s.enabled);
-              return <td key={audience} style={td}><input aria-label={label+" for "+audience} type="checkbox" checked={enabled} disabled={busy||code==="child_pickup"} onChange={e=>void toggleService(code,audience,e.target.checked)}/></td>;
+              return <td key={audience} style={td}><input aria-label={label+" for "+audience} type="checkbox" checked={enabled} disabled={busy} onChange={e=>void toggleService(code,audience,e.target.checked)}/></td>;
             })}</tr>)}</tbody>
           </table></div>
         </section>
