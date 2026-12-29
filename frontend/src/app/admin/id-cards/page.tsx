@@ -9,6 +9,7 @@ import { CreditCard, RefreshCw, ShieldCheck } from "lucide-react";
 type Card = { id:string; auth_user_id:string; category:string; card_number:string; status:string; issued_at:string; expires_at:string|null; reads_user_id:string|null };
 type Service = { service_code:string; audience:string; enabled:boolean; policy:Record<string,unknown> };
 type CollectorRequest = {id:string;child_name:string|null;collector_name:string|null;valid_from:string;valid_until:string;max_uses:number;uses:number;status:string};
+type TemporaryStaffCredential = {id:string;subject_name:string;valid_from:string;valid_until:string;max_uses:number|null;uses:number;status:string;permissions:{services?:string[]};created_at:string};
 const SERVICES = [
   ["attendance","Attendance"],["library","Library"],["examinations","Examination verification"],
   ["facilities","School facilities"],["learning_resources","Learning resources"],
@@ -21,7 +22,7 @@ export default function IdCardsPage() {
   const [staff,setStaff]=useState<InstitutionMember[]>([]);
   const [cards,setCards]=useState<Card[]>([]);
   const [services,setServices]=useState<Service[]>([]);
-  const [collectorRequests,setCollectorRequests]=useState<CollectorRequest[]>([]);
+  const [collectorRequests,setCollectorRequests]=useState<CollectorRequest[]>([]);\n  const [temporaryCredentials,setTemporaryCredentials]=useState<TemporaryStaffCredential[]>([]);
   const [tempStaffName,setTempStaffName]=useState("");
   const [tempUntil,setTempUntil]=useState("");
   const [tempServices,setTempServices]=useState<string[]>(["attendance"]);
@@ -42,15 +43,15 @@ export default function IdCardsPage() {
   const load=useCallback(async()=>{
     setError("");
     try {
-      const [profile,studentResult,staffResult,cardResult,serviceResult,collectorResult]=await Promise.all([
+      const [profile,studentResult,staffResult,cardResult,serviceResult,collectorResult,tempResult]=await Promise.all([
         getAuthenticatedProfile(),getInstitutionMembers("student"),getInstitutionMembers("teacher"),
         sageApiFetch<{cards:Card[]}>("/api/v1/identity/cards"),
         sageApiFetch<{services:Service[]}>("/api/v1/identity/services"),
-        sageApiFetch<{requests:CollectorRequest[]}>("/api/v1/identity/collectors/pending"),
+        sageApiFetch<{requests:CollectorRequest[]}>("/api/v1/identity/collectors/pending"),\n        sageApiFetch<{credentials:TemporaryStaffCredential[]}>("/api/v1/identity/temporary-staff"),
       ]);
       setRole(profile.role);
       setStudents(studentResult.members); setStaff(staffResult.members);
-      setCards(cardResult.cards); setServices(serviceResult.services); setCollectorRequests(collectorResult.requests);
+      setCards(cardResult.cards); setServices(serviceResult.services); setCollectorRequests(collectorResult.requests); setTemporaryCredentials(tempResult.credentials);
     } catch(e) { setError(e instanceof Error?e.message:"Could not load ID card management."); }
   },[]);
   useEffect(()=>{void load();},[load]);
@@ -104,7 +105,7 @@ export default function IdCardsPage() {
       const result=await sageApiFetch<{credential:string;temporary_staff_name:string}>("/api/v1/identity/temporary-staff",{
         method:"POST",body:JSON.stringify({staff_name:tempStaffName.trim(),valid_from:new Date().toISOString(),valid_until:new Date(tempUntil).toISOString(),services:tempServices,max_uses:tempMaxUses==="unlimited"?null:Number(tempMaxUses)}),
       });
-      setTempCredential(result.credential);setNotice("Temporary staff credential issued for "+result.temporary_staff_name+". Share it privately; it is shown once.");setTempReadsId("");
+      setTempCredential(result.credential);setNotice("Temporary staff credential issued for "+result.temporary_staff_name+". Share it privately; it is shown once.");setTempStaffName("");
     }catch(e){setError(e instanceof Error?e.message:"Could not issue temporary staff credential.");}
     finally{setBusy(false);}
   }
@@ -117,6 +118,16 @@ export default function IdCardsPage() {
     setBusy(true);setError("");setNotice("");
     try{await sageApiFetch("/api/v1/identity/collectors/"+id,{method:"PATCH",body:JSON.stringify({status})});setNotice(status==="active"?"Collector authorisation approved.":"Collector request rejected.");await load();}
     catch(e){setError(e instanceof Error?e.message:"Could not update collector request.");}
+    finally{setBusy(false);}
+  }
+
+  async function revokeTemporaryCredential(item:TemporaryStaffCredential){
+    if(!window.confirm("Revoke the temporary credential issued to "+item.subject_name+"?"))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      await sageApiFetch("/api/v1/identity/temporary-staff/"+item.id,{method:"PATCH",body:JSON.stringify({status:"revoked"})});
+      setNotice("Temporary staff credential revoked.");await load();
+    }catch(e){setError(e instanceof Error?e.message:"Could not revoke temporary staff credential.");}
     finally{setBusy(false);}
   }
 
@@ -175,6 +186,14 @@ export default function IdCardsPage() {
           <div style={{display:"flex",gap:14,flexWrap:"wrap",margin:"10px 0 16px"}}>{SERVICES.filter(([code])=>code!=="child_pickup").map(([code,label])=><label key={code} style={{display:"flex",alignItems:"center",gap:6,fontSize:13,color:"#51475b"}}><input type="checkbox" checked={tempServices.includes(code)} onChange={e=>toggleTempService(code,e.target.checked)}/>{label}</label>)}</div>
           <button type="button" disabled={busy||!tempStaffName.trim()||!tempUntil||tempServices.length===0} onClick={()=>void issueTemporaryStaff()} style={primary}>Issue temporary credential</button>
           {tempCredential&&<div style={{marginTop:12,padding:12,background:"#f7f4fa",borderRadius:10,overflowWrap:"anywhere"}}><strong>Temporary credential — shown once</strong><p>{tempCredential}</p><button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(tempCredential)}>Copy credential</button></div>}
+        </section>
+
+        <section style={panel}>
+          <h2 style={heading}>Temporary staff credential register</h2>
+          {temporaryCredentials.length===0?<p style={muted}>No temporary staff credentials have been issued.</p>:temporaryCredentials.map(item=><article key={item.id} style={cardRow}>
+            <div><strong>{item.subject_name}</strong><p style={muted}>{(item.permissions.services||[]).join(", ")||"No services"} · {new Date(item.valid_from).toLocaleString()} – {new Date(item.valid_until).toLocaleString()}</p><small style={{color:"#777"}}>Uses: {item.uses}/{item.max_uses??"unlimited"} · {item.status}</small></div>
+            {item.status==="active"&&<button type="button" disabled={busy} style={danger} onClick={()=>void revokeTemporaryCredential(item)}>Revoke</button>}
+          </article>)}
         </section>
 
         <section style={panel}>
