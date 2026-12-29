@@ -48,14 +48,13 @@ class CollectorStatusRequest(BaseModel):
 class VerifyCollectorRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     credential: str = Field(min_length=32, max_length=200)
-    child_user_id: UUID
+    child_reads_user_id: str = Field(pattern=r"^RDS-[A-F0-9]{10}$")
 
 
 class ConfirmPickupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     authorization_id: UUID
     challenge_id: UUID
-    child_user_id: UUID
     confirmed: bool
 
 
@@ -188,8 +187,6 @@ def card_status(card_id: UUID, body: StatusRequest, db: Session = Depends(get_au
 def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authenticated_db)):
     """Cardless identity verification for active SAGE students and permanent staff."""
     admin = actor_for(db, ("institution_admin", "teacher"))
-    if body.service_code == "child_pickup":
-        raise HTTPException(409, "Child pickup requires guardian-authorised collector verification and staff handover.")
     row = db.execute(text("""SELECT c.auth_user_id,c.reads_user_id,c.pin_hash,c.pin_failed_attempts,
         c.pin_locked_until,u.full_name,u.role
         FROM public.reads_identity_credentials c
@@ -208,6 +205,8 @@ def verify_user_pin(body: VerifyPINRequest, db: Session = Depends(get_authentica
     if not row or not row["pin_hash"]:
         raise HTTPException(401, "READS User ID or PIN is incorrect.")
     category = "parent" if row["role"] == "guardian" else ("staff" if row["role"] == "teacher" else "student")
+    if body.service_code == "child_pickup" and category != "parent":
+        raise HTTPException(409, "Child pickup requires a verified parent or authorised collector.")
     enabled = db.execute(text("""SELECT enabled FROM public.reads_school_service_permissions
         WHERE institution_id=:school AND service_code=:service AND audience=:audience"""),
         {"school": admin.institution_id, "service": body.service_code, "audience": category}).scalar()
@@ -431,8 +430,8 @@ def verify_card_qr(body: VerifyQRRequest, db: Session = Depends(get_authenticate
           {"card":card_id if card else None,"school":staff.institution_id,"actor":staff.auth_user_id,"service":body.service_code})
         db.commit()
         raise HTTPException(403, "This ID card is not active or is not valid for this school.")
-    if body.service_code == "child_pickup":
-        raise HTTPException(409, "Child pickup verification will be enabled after guardian-authorisation integration is complete.")
+    if body.service_code == "child_pickup" and card["category"] != "parent":
+        raise HTTPException(409, "Child pickup requires a verified parent or authorised collector.")
     enabled = db.execute(text("""SELECT enabled FROM public.reads_school_service_permissions
         WHERE institution_id=:school AND service_code=:service AND audience=:audience"""),
         {"school":staff.institution_id,"service":body.service_code,"audience":card["category"]}).scalar()
