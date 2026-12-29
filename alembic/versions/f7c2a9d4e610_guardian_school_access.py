@@ -111,6 +111,28 @@ def upgrade() -> None:
           AND is_active=true AND role='institution_admin'
       ));
 
+    CREATE FUNCTION public.sage_can_verify_identity(target_auth_user_id uuid)
+    RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = public, pg_temp AS $sage$
+      SELECT EXISTS (
+        SELECT 1 FROM public.users target
+        JOIN public.users actor ON actor.institution_id=target.institution_id
+        WHERE target.auth_user_id=target_auth_user_id
+          AND actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND actor.is_active=true AND actor.role IN ('institution_admin','teacher')
+          AND target.is_active=true AND target.role IN ('student','teacher')
+      )
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_can_verify_identity(uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_can_verify_identity(uuid) TO sage_app;
+    CREATE POLICY reads_identity_school_staff_select
+      ON public.reads_identity_credentials FOR SELECT TO sage_app
+      USING (public.sage_can_verify_identity(auth_user_id));
+    CREATE POLICY reads_identity_school_staff_update
+      ON public.reads_identity_credentials FOR UPDATE TO sage_app
+      USING (public.sage_can_verify_identity(auth_user_id))
+      WITH CHECK (public.sage_can_verify_identity(auth_user_id));
+
     CREATE POLICY reads_identity_guardian_school_staff_select
       ON public.reads_identity_credentials FOR SELECT TO sage_app
       USING (EXISTS (
