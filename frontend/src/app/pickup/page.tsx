@@ -105,7 +105,6 @@ export default function PickupPage(){
       </section>
 
       <section style={panel}>
-        <section style={panel}>
         <h2 style={heading}>Temporary staff access</h2>
         <p style={muted}>Verify a school-issued temporary staff credential against the selected service. The credential's expiry, permissions and use limit are enforced automatically.</p>
         <div style={fields}>
@@ -114,7 +113,6 @@ export default function PickupPage(){
         </div>
         <button type="button" disabled={busy||temporaryStaffCredential.trim().length<32} onClick={()=>void verifyTemporaryStaff()} style={primary}>Verify temporary staff</button>
         {temporaryStaffResult&&<div style={verified}><strong>Temporary staff verified: {temporaryStaffResult.name}</strong><p style={{margin:"6px 0"}}>Service: {temporaryStaffResult.service_code.replaceAll("_"," ")} · Uses remaining: {temporaryStaffResult.uses_remaining??"unlimited"} · {temporaryStaffResult.credential_status}</p></div>}
-      </section>
 
         <h2 style={heading}><ShieldCheck size={19}/> Approved temporary child collector</h2>
         <p style={muted}>The collector presents the one-time credential shared by the parent. Enter the child’s READS User ID to ensure the credential is being used for the correct child.</p>
