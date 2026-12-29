@@ -121,26 +121,31 @@ def upgrade() -> None:
       WITH CHECK (auth_user_id::text = current_setting('sage.auth_user_id', true));
 
 
-    CREATE POLICY reads_identity_school_admin_select ON public.reads_identity_credentials
-      FOR SELECT TO sage_app
-      USING (EXISTS (
+    CREATE FUNCTION public.sage_can_manage_identity(target_auth_user_id uuid)
+    RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path = public, pg_temp AS $$
+      SELECT EXISTS (
         SELECT 1 FROM public.users target
         JOIN public.users admin ON admin.institution_id = target.institution_id
-        WHERE target.auth_user_id = reads_identity_credentials.auth_user_id
-          AND admin.auth_user_id::text = current_setting('sage.auth_user_id', true)
-          AND admin.is_active = true AND admin.role = 'institution_admin'
-          AND target.is_active = true
-      ));
-    CREATE POLICY reads_identity_school_admin_insert ON public.reads_identity_credentials
-      FOR INSERT TO sage_app
-      WITH CHECK (EXISTS (
-        SELECT 1 FROM public.users target
-        JOIN public.users admin ON admin.institution_id = target.institution_id
-        WHERE target.auth_user_id = reads_identity_credentials.auth_user_id
+        WHERE target.auth_user_id = target_auth_user_id
           AND admin.auth_user_id::text = current_setting('sage.auth_user_id', true)
           AND admin.is_active = true AND admin.role = 'institution_admin'
           AND target.is_active = true AND target.role IN ('student','teacher')
-      ));
+      )
+    $$;
+    REVOKE ALL ON FUNCTION public.sage_can_manage_identity(uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_can_manage_identity(uuid) TO sage_app;
+
+    CREATE POLICY sage_users_select_school_admin ON public.users
+      FOR SELECT TO sage_app
+      USING (public.sage_can_manage_identity(auth_user_id));
+
+    CREATE POLICY reads_identity_school_admin_select ON public.reads_identity_credentials
+      FOR SELECT TO sage_app
+      USING (public.sage_can_manage_identity(auth_user_id));
+    CREATE POLICY reads_identity_school_admin_insert ON public.reads_identity_credentials
+      FOR INSERT TO sage_app
+      WITH CHECK (public.sage_can_manage_identity(auth_user_id));
 
     CREATE POLICY reads_cards_owner_select ON public.reads_id_cards
       FOR SELECT TO sage_app
