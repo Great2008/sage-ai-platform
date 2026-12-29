@@ -79,7 +79,7 @@ export default function IdCardsPage() {
     finally{setBusy(false);}
   }
   async function verifyCardless(){
-    setBusy(true);setError("");setNotice("");setVerification(null);
+    setBusy(true);setError("");setNotice("");setVerification(null);setConfirmedPickup({});
     try{
       const result=await sageApiFetch<{verified:boolean;full_name:string;category:string;service_code:string;children?:{user_id:string;full_name:string;reads_user_id:string|null}[]}>("/api/v1/identity/verify-pin",{
         method:"POST",body:JSON.stringify({user_id:verifyUserId.trim().toUpperCase(),pin:verifyPin,service_code:verifyService}),
