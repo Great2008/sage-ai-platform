@@ -1,4 +1,4 @@
-import base64, hashlib, hmac, json, secrets
+import base64, binascii, hashlib, hmac, json, secrets
 from datetime import datetime, timezone
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -63,10 +63,13 @@ def ensure_identity(db: Session, auth_id: UUID):
         reads_id = "RDS-" + secrets.token_hex(5).upper()
         try:
             db.execute(text("INSERT INTO public.reads_identity_credentials(auth_user_id,reads_user_id) VALUES(:uid,:rid) ON CONFLICT(auth_user_id) DO NOTHING"), {"uid":auth_id,"rid":reads_id})
-            db.commit()
             break
         except Exception:
             db.rollback()
+            claims = db.info.get("sage_claims", {})
+            if claims.get("sub"):
+                db.execute(text("SELECT set_config('sage.auth_user_id', :uid, true)"),
+                           {"uid": str(UUID(str(claims["sub"])))})
     row = db.execute(text("SELECT reads_user_id, pin_set_at FROM public.reads_identity_credentials WHERE auth_user_id=:uid"), {"uid":auth_id}).mappings().first()
     if not row: raise HTTPException(503, "Could not create READS identity.")
     return dict(row)
@@ -242,7 +245,7 @@ def decode_qr_token(token: str) -> UUID:
         if not hmac.compare_digest(expected, supplied):
             raise ValueError("Invalid QR signature")
         return card_id
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, binascii.Error):
         raise HTTPException(401, "Invalid ID card QR credential.")
 
 @router.post("/identity/verify-qr")
