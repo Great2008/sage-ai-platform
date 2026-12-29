@@ -166,6 +166,14 @@ def upgrade() -> None:
           ) AND ga.status='active'
       ));
 
+    CREATE POLICY reads_temporary_school_staff_select
+      ON public.reads_temporary_credentials FOR SELECT TO sage_app
+      USING (public.sage_can_access_school(institution_id));
+    CREATE POLICY reads_temporary_school_staff_update
+      ON public.reads_temporary_credentials FOR UPDATE TO sage_app
+      USING (public.sage_can_access_school(institution_id))
+      WITH CHECK (public.sage_can_access_school(institution_id));
+
     CREATE POLICY reads_guardian_collector_school_staff_select
       ON public.reads_guardian_collector_authorizations FOR SELECT TO sage_app
       USING (public.sage_can_access_school(institution_id));
