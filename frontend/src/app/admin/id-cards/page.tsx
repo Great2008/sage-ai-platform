@@ -22,7 +22,8 @@ export default function IdCardsPage() {
   const [staff,setStaff]=useState<InstitutionMember[]>([]);
   const [cards,setCards]=useState<Card[]>([]);
   const [services,setServices]=useState<Service[]>([]);
-  const [collectorRequests,setCollectorRequests]=useState<CollectorRequest[]>([]);\n  const [temporaryCredentials,setTemporaryCredentials]=useState<TemporaryStaffCredential[]>([]);
+  const [collectorRequests,setCollectorRequests]=useState<CollectorRequest[]>([]);
+  const [temporaryCredentials,setTemporaryCredentials]=useState<TemporaryStaffCredential[]>([]);
   const [tempStaffName,setTempStaffName]=useState("");
   const [tempUntil,setTempUntil]=useState("");
   const [tempServices,setTempServices]=useState<string[]>(["attendance"]);
