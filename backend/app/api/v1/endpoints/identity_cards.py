@@ -31,7 +31,7 @@ class ServiceRequest(BaseModel):
 class VerifyPINRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_id: str = Field(pattern=r"^RDS-[A-F0-9]{10}$")
-    pin: str = Field(pattern=r"^\\d{6,12}$")
+    pin: str = Field(pattern=r"^\d{6,12}$")
     service_code: str = Field(pattern=r"^(attendance|library|examinations|facilities|learning_resources|school_activities|child_pickup)$")
 
 class VerifyQRRequest(BaseModel):
