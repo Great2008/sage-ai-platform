@@ -19,6 +19,9 @@ export default function PickupPage(){
   const [collectorCredential,setCollectorCredential]=useState("");
   const [childReadsId,setChildReadsId]=useState("");
   const [collector,setCollector]=useState<CollectorVerification|null>(null);
+  const [temporaryStaffCredential,setTemporaryStaffCredential]=useState("");
+  const [temporaryStaffService,setTemporaryStaffService]=useState("attendance");
+  const [temporaryStaffResult,setTemporaryStaffResult]=useState<{name:string;service_code:string;uses_remaining:number|null;credential_status:string}|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -51,6 +54,15 @@ export default function PickupPage(){
       const result=await sageApiFetch<CollectorVerification>("/api/v1/identity/verify-collector",{method:"POST",body:JSON.stringify({credential:collectorCredential.trim(),child_reads_user_id:childReadsId.trim().toUpperCase()})});
       setCollector(result);setCollectorCredential("");setChildReadsId("");
     }catch(e){setError(e instanceof Error?e.message:"Could not verify collector credential.");}
+    finally{setBusy(false);}
+  }
+
+  async function verifyTemporaryStaff(){
+    setBusy(true);setError("");setNotice("");setTemporaryStaffResult(null);
+    try{
+      const result=await sageApiFetch<{verified:boolean;name:string;service_code:string;uses_remaining:number|null;credential_status:string}>("/api/v1/identity/verify-temporary-staff",{method:"POST",body:JSON.stringify({credential:temporaryStaffCredential.trim(),service_code:temporaryStaffService})});
+      setTemporaryStaffResult(result);setTemporaryStaffCredential("");
+    }catch(e){setError(e instanceof Error?e.message:"Could not verify temporary staff credential.");}
     finally{setBusy(false);}
   }
 
@@ -93,6 +105,17 @@ export default function PickupPage(){
       </section>
 
       <section style={panel}>
+        <section style={panel}>
+        <h2 style={heading}>Temporary staff access</h2>
+        <p style={muted}>Verify a school-issued temporary staff credential against the selected service. The credential's expiry, permissions and use limit are enforced automatically.</p>
+        <div style={fields}>
+          <label style={field}>Service<select style={input} value={temporaryStaffService} onChange={e=>setTemporaryStaffService(e.target.value)}>{["attendance","library","examinations","facilities","learning_resources","school_activities"].map(code=><option key={code} value={code}>{code.replaceAll("_"," ")}</option>)}</select></label>
+          <label style={field}>Temporary staff credential<input style={input} value={temporaryStaffCredential} onChange={e=>setTemporaryStaffCredential(e.target.value)} placeholder="Paste or scan credential"/></label>
+        </div>
+        <button type="button" disabled={busy||temporaryStaffCredential.trim().length<32} onClick={()=>void verifyTemporaryStaff()} style={primary}>Verify temporary staff</button>
+        {temporaryStaffResult&&<div style={verified}><strong>Temporary staff verified: {temporaryStaffResult.name}</strong><p style={{margin:"6px 0"}}>Service: {temporaryStaffResult.service_code.replaceAll("_"," ")} · Uses remaining: {temporaryStaffResult.uses_remaining??"unlimited"} · {temporaryStaffResult.credential_status}</p></div>}
+      </section>
+
         <h2 style={heading}><ShieldCheck size={19}/> Approved temporary child collector</h2>
         <p style={muted}>The collector presents the one-time credential shared by the parent. Enter the child’s READS User ID to ensure the credential is being used for the correct child.</p>
         <div style={fields}>
