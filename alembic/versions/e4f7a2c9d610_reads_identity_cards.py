@@ -180,14 +180,14 @@ def upgrade() -> None:
 
     CREATE FUNCTION public.sage_can_access_school(target_institution_id uuid)
     RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path = public, pg_temp AS $
+    SET search_path = public, pg_temp AS $$
       SELECT EXISTS (
         SELECT 1 FROM public.users actor
         WHERE actor.auth_user_id::text = current_setting('sage.auth_user_id', true)
           AND actor.institution_id = target_institution_id
           AND actor.is_active = true AND actor.role IN ('institution_admin','teacher')
       )
-    $;
+    $$;
     REVOKE ALL ON FUNCTION public.sage_can_access_school(uuid) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION public.sage_can_access_school(uuid) TO sage_app;
 
