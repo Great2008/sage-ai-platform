@@ -1,0 +1,129 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import AppShell from "@/components/layout/AppShell";
+import { getAuthenticatedProfile, sageApiFetch } from "@/lib/api";
+import { getInstitutionMembers, type InstitutionMember } from "@/lib/institution-academics";
+import { CreditCard, RefreshCw, ShieldCheck } from "lucide-react";
+
+type Card = { id:string; auth_user_id:string; category:string; card_number:string; status:string; issued_at:string; expires_at:string|null; reads_user_id:string|null };
+type Service = { service_code:string; audience:string; enabled:boolean; policy:Record<string,unknown> };
+const SERVICES = [
+  ["attendance","Attendance"],["library","Library"],["examinations","Examination verification"],
+  ["facilities","School facilities"],["learning_resources","Learning resources"],
+  ["school_activities","School activities"],["child_pickup","Child pickup (pending safeguarding integration)"],
+] as const;
+
+export default function IdCardsPage() {
+  const [role,setRole]=useState<string|null>(null);
+  const [students,setStudents]=useState<InstitutionMember[]>([]);
+  const [staff,setStaff]=useState<InstitutionMember[]>([]);
+  const [cards,setCards]=useState<Card[]>([]);
+  const [services,setServices]=useState<Service[]>([]);
+  const [category,setCategory]=useState<"student"|"staff">("student");
+  const [memberId,setMemberId]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [issuedQr,setIssuedQr]=useState("");
+
+  const load=useCallback(async()=>{
+    setError("");
+    try {
+      const [profile,studentResult,staffResult,cardResult,serviceResult]=await Promise.all([
+        getAuthenticatedProfile(),getInstitutionMembers("student"),getInstitutionMembers("teacher"),
+        sageApiFetch<{cards:Card[]}>("/api/v1/identity/cards"),
+        sageApiFetch<{services:Service[]}>("/api/v1/identity/services"),
+      ]);
+      setRole(profile.role);
+      setStudents(studentResult.members); setStaff(staffResult.members);
+      setCards(cardResult.cards); setServices(serviceResult.services);
+    } catch(e) { setError(e instanceof Error?e.message:"Could not load ID card management."); }
+  },[]);
+  useEffect(()=>{void load();},[load]);
+
+  const members=category==="student"?students:staff;
+  async function issue(){
+    if(!memberId)return;
+    setBusy(true);setError("");setNotice("");setIssuedQr("");
+    try {
+      const result=await sageApiFetch<{card:{card_number:string};qr_token:string}>("/api/v1/identity/cards",{
+        method:"POST",body:JSON.stringify({auth_user_id:memberId,category}),
+      });
+      setIssuedQr(result.qr_token);setNotice("ID card issued. Save or print the QR credential now; the digital portal will also display the active QR.");
+      setMemberId("");await load();
+    } catch(e){setError(e instanceof Error?e.message:"Could not issue card.");}
+    finally{setBusy(false);}
+  }
+  async function changeStatus(card:Card,status:"active"|"suspended"|"revoked"){
+    if(status==="revoked"&&!window.confirm("Revoke this card? It will no longer verify."))return;
+    setBusy(true);setError("");setNotice("");
+    try{await sageApiFetch("/api/v1/identity/cards/"+card.id+"/status",{method:"PATCH",body:JSON.stringify({status})});setNotice("Card status updated.");await load();}
+    catch(e){setError(e instanceof Error?e.message:"Could not update card.");}
+    finally{setBusy(false);}
+  }
+  async function toggleService(service_code:string,audience:"student"|"staff"|"parent",enabled:boolean){
+    setBusy(true);setError("");setNotice("");
+    try{
+      await sageApiFetch("/api/v1/identity/services",{method:"PUT",body:JSON.stringify({service_code,audience,enabled,policy:{}})});
+      setNotice("School service permissions updated.");await load();
+    }catch(e){setError(e instanceof Error?e.message:"Could not update service permissions.");}
+    finally{setBusy(false);}
+  }
+
+  return <AppShell title="ID Card Management">
+    <main style={{maxWidth:1050,margin:"0 auto",padding:"12px 0 48px"}}>
+      <header style={{marginBottom:22}}>
+        <p style={{color:"#6b4b8e",fontSize:12,fontWeight:800,letterSpacing:1}}>IDENTITY & ACCESS</p>
+        <h1 style={{color:"#2b2035",fontSize:29,margin:"7px 0"}}>ID Card Management</h1>
+        <p style={{color:"#6b6472",lineHeight:1.6}}>Issue and manage school cards, and control which school services accept each card category.</p>
+      </header>
+      {notice&&<p role="status" style={{background:"#edf7f0",color:"#176b40",padding:13,borderRadius:10}}>{notice}</p>}
+      {error&&<p role="alert" style={{background:"#fff0f0",color:"#a23b3b",padding:13,borderRadius:10}}>{error}</p>}
+      {role!=="institution_admin"?<p style={{color:"#6b6472"}}>Only school administrators can manage ID cards and service permissions.</p>:<>
+        <section style={panel}>
+          <h2 style={heading}><CreditCard size={19}/> Issue a school ID card</h2>
+          <p style={muted}>Student and staff cards are issued individually. Parent cards will be enabled after verified guardian relationships are connected from KNOVA.</p>
+          <div style={fields}>
+            <label style={field}>Card category<select value={category} onChange={e=>{setCategory(e.target.value as "student"|"staff");setMemberId("");}} style={input}><option value="student">Student</option><option value="staff">Teacher / staff</option></select></label>
+            <label style={field}>Select person<select value={memberId} onChange={e=>setMemberId(e.target.value)} style={input}><option value="">Choose a person…</option>{members.map(m=><option key={m.id} value={m.id}>{m.full_name} · {m.email}</option>)}</select></label>
+          </div>
+          <button type="button" disabled={busy||!memberId} onClick={()=>void issue()} style={primary}>{busy?"Working…":"Issue ID card"}</button>
+          {issuedQr&&<div style={{marginTop:14,padding:12,background:"#f7f4fa",borderRadius:10,overflowWrap:"anywhere"}}><strong>QR credential</strong><p style={{fontSize:12,color:"#51475b"}}>{issuedQr}</p><button type="button" style={secondary} onClick={()=>void navigator.clipboard.writeText(issuedQr)}>Copy QR credential</button></div>}
+        </section>
+
+        <section style={panel}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}><h2 style={heading}><ShieldCheck size={19}/> School service permissions</h2><button type="button" style={secondary} onClick={()=>void load()}><RefreshCw size={15}/> Refresh</button></div>
+          <p style={muted}>Services are disabled until the school explicitly enables them for a card category. Child pickup remains unavailable until guardian and collector authorisation is integrated.</p>
+          <div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",textAlign:"left"}}>
+            <thead><tr><th style={th}>Service</th><th style={th}>Student</th><th style={th}>Staff</th><th style={th}>Parent</th></tr></thead>
+            <tbody>{SERVICES.map(([code,label])=><tr key={code}><td style={td}>{label}</td>{(["student","staff","parent"] as const).map(audience=>{
+              const enabled=services.some(s=>s.service_code===code&&s.audience===audience&&s.enabled);
+              return <td key={audience} style={td}><input aria-label={label+" for "+audience} type="checkbox" checked={enabled} disabled={busy||code==="child_pickup"} onChange={e=>void toggleService(code,audience,e.target.checked)}/></td>;
+            })}</tr>)}</tbody>
+          </table></div>
+        </section>
+
+        <section style={panel}>
+          <h2 style={heading}>Issued school cards ({cards.length})</h2>
+          {cards.length===0?<p style={muted}>No cards have been issued yet.</p>:cards.map(card=><article key={card.id} style={cardRow}>
+            <div><strong style={{color:"#30243b"}}>{card.card_number}</strong><p style={muted}>{card.reads_user_id??card.auth_user_id} · {card.category} · {card.status}</p><small style={{color:"#777"}}>Issued {new Date(card.issued_at).toLocaleDateString()}</small></div>
+            <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>{card.status!=="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void changeStatus(card,"active")}>Reactivate</button>}{card.status==="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void changeStatus(card,"suspended")}>Suspend</button>}{card.status!=="revoked"&&<button type="button" disabled={busy} style={danger} onClick={()=>void changeStatus(card,"revoked")}>Revoke</button>}</div>
+          </article>)}
+        </section>
+      </>}
+    </main>
+  </AppShell>;
+}
+const panel:React.CSSProperties={background:"#fff",border:"1px solid #e9e3ee",borderRadius:14,padding:20,marginBottom:16};
+const heading:React.CSSProperties={display:"flex",alignItems:"center",gap:9,color:"#30243b",fontSize:18,margin:"0 0 12px"};
+const muted:React.CSSProperties={color:"#6b6472",fontSize:13,lineHeight:1.6};
+const fields:React.CSSProperties={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12,margin:"14px 0"};
+const field:React.CSSProperties={display:"grid",gap:6,color:"#51475b",fontSize:13,fontWeight:600};
+const input:React.CSSProperties={padding:11,border:"1px solid #ded6e5",borderRadius:8,color:"#30243b",background:"#fff"};
+const primary:React.CSSProperties={padding:"10px 16px",border:0,borderRadius:8,background:"#593d72",color:"#fff",fontWeight:700,cursor:"pointer"};
+const secondary:React.CSSProperties={padding:"8px 12px",border:"1px solid #ded6e5",borderRadius:8,background:"#fff",color:"#49385a",cursor:"pointer"};
+const danger:React.CSSProperties={...secondary,color:"#a23b3b",borderColor:"#e8caca"};
+const th:React.CSSProperties={padding:10,borderBottom:"1px solid #e9e3ee",fontSize:12,color:"#6b6472"};
+const td:React.CSSProperties={padding:10,borderBottom:"1px solid #f0ecf3",fontSize:13,color:"#30243b"};
+const cardRow:React.CSSProperties={display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"12px 0",borderTop:"1px solid #eee9f2"};
