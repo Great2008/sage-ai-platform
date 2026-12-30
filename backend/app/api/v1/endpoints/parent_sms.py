@@ -179,7 +179,7 @@ def confirm_parent_phone(body: PhoneVerificationConfirm, db: Session = Depends(g
                     AND child_auth_user_id=:child AND event_type=:event
                 """), {"school": body.institution_id, "guardian": actor.auth_user_id,
                        "child": child_id, "event": event_type})
-audit_consent(db, body.institution_id, actor.auth_user_id, children, "consented", body.phone_number, (["arrived"] if body.arrival else []) + (["departed"] if body.departure else []))
+    audit_consent(db, body.institution_id, actor.auth_user_id, children, "consented", body.phone_number, (["arrived"] if body.arrival else []) + (["departed"] if body.departure else []))
     db.commit()
     return {"verified": True, "children_updated": len(children), "arrival": body.arrival, "departure": body.departure}
 
@@ -206,6 +206,6 @@ def withdraw_parent_sms_consent(body: ParentSmsPreferences, db: Session = Depend
                 AND child_auth_user_id=:child AND event_type=:event
             """), {"school": body.institution_id, "guardian": actor.auth_user_id,
                    "child": child_id, "event": event_type})
-audit_consent(db, body.institution_id, actor.auth_user_id, children, "withdrawn", "", events)
+    audit_consent(db, body.institution_id, actor.auth_user_id, children, "withdrawn", "", events)
     db.commit()
     return {"withdrawn": True, "children_updated": len(children), "events": events}
