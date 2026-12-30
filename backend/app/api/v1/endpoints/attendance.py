@@ -227,6 +227,7 @@ def record_attendance(body: AttendanceRecordRequest, db: Session = Depends(get_a
           WHERE sr.institution_id=:school AND sr.event_type=:event
             AND sr.enabled=true AND sr.consent_confirmed=true
           GROUP BY sr.guardian_auth_user_id
+          HAVING count(DISTINCT sr.phone_number)=1
           ON CONFLICT(family_batch_id,guardian_auth_user_id,event_type) DO NOTHING
           RETURNING id
         """),{"batch":batch,"school":actor.institution_id,"event":body.event_type}).scalars().all()
