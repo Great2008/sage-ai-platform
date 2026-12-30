@@ -24,7 +24,8 @@ class Settings(BaseSettings):
 
     # Selected transactional SMS gateway for Nigerian school notifications.
     SMS_PROVIDER: str = "africas_talking"
-    PAYSTACK_SECRET_KEY: str | None = None\n    AFRICASTALKING_USERNAME: str | None = None
+    PAYSTACK_SECRET_KEY: str | None = None
+    AFRICASTALKING_USERNAME: str | None = None
     AFRICASTALKING_API_KEY: str | None = None
     AFRICASTALKING_SENDER_ID: str | None = None
     AFRICASTALKING_BASE_URL: str = "https://api.africastalking.com/version1/messaging"
