@@ -1,0 +1,209 @@
+"""Parent-controlled phone verification and attendance SMS consent."""
+import hashlib
+import secrets
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.security import get_authenticated_db
+from app.models.identity import User
+from app.services.sms_gateway import is_valid_nigerian_phone, send_transactional_sms
+
+router = APIRouter()
+
+
+class PhoneVerificationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    institution_id: UUID
+    phone_number: str = Field(pattern=r"^\\+234[789][01]\\d{8}$")
+
+
+class PhoneVerificationConfirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    institution_id: UUID
+    phone_number: str = Field(pattern=r"^\\+234[789][01]\\d{8}$")
+    code: str = Field(pattern=r"^\\d{6}$")
+    arrival: bool = False
+    departure: bool = False
+
+
+class ParentSmsPreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    institution_id: UUID
+    arrival: bool = False
+    departure: bool = False
+
+
+def guardian_actor(db: Session) -> User:
+    try:
+        auth_id = UUID(str(db.info["sage_claims"]["sub"]))
+    except (KeyError, ValueError, TypeError):
+        raise HTTPException(401, "Authenticated identity unavailable.")
+    actor = db.query(User).filter(User.auth_user_id == auth_id).one_or_none()
+    if not actor or not actor.is_active or actor.role not in ("guardian", "parent"):
+        raise HTTPException(403, "Only an authenticated parent or guardian can manage family SMS consent.")
+    return actor
+
+
+def require_active_family(db: Session, guardian_id: UUID, school_id: UUID) -> list[UUID]:
+    children = db.execute(text("""
+      SELECT ga.child_auth_user_id
+      FROM public.reads_guardian_school_access ga
+      JOIN public.users child ON child.auth_user_id=ga.child_auth_user_id
+      WHERE ga.guardian_auth_user_id=:guardian AND ga.institution_id=:school
+        AND ga.status='active' AND child.is_active=true AND child.role='student'
+      ORDER BY child.full_name
+    """), {"guardian": guardian_id, "school": school_id}).scalars().all()
+    if not children:
+        raise HTTPException(404, "No active children are linked to this parent at the selected school.")
+    return list(children)
+
+
+def audit_consent(db: Session, school_id: UUID, guardian_id: UUID, action: str, phone: str):
+    db.execute(text("""
+      INSERT INTO public.reads_id_card_events
+        (institution_id,actor_auth_user_id,event_type,outcome,details)
+      VALUES(:school,:guardian,'permission_changed','success',
+        jsonb_build_object('action',:action,'channel','attendance_sms','phone_suffix',right(:phone,4)))
+    """), {"school": school_id, "guardian": guardian_id, "action": action, "phone": phone})
+
+
+@router.get("/parent/sms-preferences")
+def get_parent_sms_preferences(institution_id: UUID, db: Session = Depends(get_authenticated_db)):
+    actor = guardian_actor(db)
+    children = require_active_family(db, actor.auth_user_id, institution_id)
+    rows = db.execute(text("""
+      SELECT c.child_auth_user_id,u.full_name,c.phone_number,c.event_type,
+             c.consented_at,c.withdrawn_at,
+             (c.withdrawn_at IS NULL) AS enabled
+      FROM public.reads_parent_sms_consents c
+      JOIN public.users u ON u.auth_user_id=c.child_auth_user_id
+      WHERE c.guardian_auth_user_id=:guardian AND c.institution_id=:school
+      ORDER BY u.full_name,c.event_type
+    """), {"guardian": actor.auth_user_id, "school": institution_id}).mappings().all()
+    return {"children": [str(child) for child in children], "preferences": [dict(row) for row in rows]}
+
+
+@router.post("/parent/sms-phone/request")
+def request_parent_phone_verification(body: PhoneVerificationRequest, db: Session = Depends(get_authenticated_db)):
+    actor = guardian_actor(db)
+    require_active_family(db, actor.auth_user_id, body.institution_id)
+    if not is_valid_nigerian_phone(body.phone_number):
+        raise HTTPException(422, "Enter a valid Nigerian mobile number in +234 format.")
+    recent = db.execute(text("""
+      SELECT last_sent_at FROM public.reads_parent_sms_verifications
+      WHERE guardian_auth_user_id=:guardian AND institution_id=:school
+        AND phone_number=:phone AND last_sent_at>now()-interval '60 seconds'
+      ORDER BY created_at DESC LIMIT 1
+    """), {"guardian": actor.auth_user_id, "school": body.institution_id,
+           "phone": body.phone_number}).scalar()
+    if recent:
+        raise HTTPException(429, "Please wait at least 60 seconds before requesting another code.")
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    digest = hashlib.sha256(f"{actor.auth_user_id}:{body.institution_id}:{body.phone_number}:{code}".encode()).hexdigest()
+    db.execute(text("""
+      INSERT INTO public.reads_parent_sms_verifications
+        (guardian_auth_user_id,institution_id,phone_number,code_hash,expires_at)
+      VALUES(:guardian,:school,:phone,:hash,now()+interval '5 minutes')
+    """), {"guardian": actor.auth_user_id, "school": body.institution_id,
+           "phone": body.phone_number, "hash": digest})
+    db.commit()
+    try:
+        result = send_transactional_sms(body.phone_number, f"Your READS verification code is {code}. It expires in 5 minutes. Do not share it.")
+    except (RuntimeError, ValueError, Exception):
+        db.rollback()
+        raise HTTPException(503, "Phone verification SMS is temporarily unavailable. Please try again later.")
+    if not result.accepted:
+        raise HTTPException(502, "The SMS provider did not accept the verification message.")
+    return {"sent": True, "expires_in_seconds": 300, "resend_after_seconds": 60}
+
+
+@router.post("/parent/sms-phone/confirm")
+def confirm_parent_phone(body: PhoneVerificationConfirm, db: Session = Depends(get_authenticated_db)):
+    actor = guardian_actor(db)
+    children = require_active_family(db, actor.auth_user_id, body.institution_id)
+    if not body.arrival and not body.departure:
+        raise HTTPException(422, "Choose at least one notification type.")
+    row = db.execute(text("""
+      SELECT id,code_hash,attempts FROM public.reads_parent_sms_verifications
+      WHERE guardian_auth_user_id=:guardian AND institution_id=:school
+        AND phone_number=:phone AND verified_at IS NULL AND expires_at>now()
+      ORDER BY created_at DESC LIMIT 1 FOR UPDATE
+    """), {"guardian": actor.auth_user_id, "school": body.institution_id,
+           "phone": body.phone_number}).mappings().first()
+    if not row or row["attempts"] >= 5:
+        raise HTTPException(400, "Verification code is invalid or expired. Request a new code.")
+    digest = hashlib.sha256(f"{actor.auth_user_id}:{body.institution_id}:{body.phone_number}:{body.code}".encode()).hexdigest()
+    if not secrets.compare_digest(digest, row["code_hash"]):
+        db.execute(text("UPDATE public.reads_parent_sms_verifications SET attempts=attempts+1 WHERE id=:id"),
+                   {"id": row["id"]})
+        db.commit()
+        raise HTTPException(400, "Verification code is invalid or expired.")
+    db.execute(text("UPDATE public.reads_parent_sms_verifications SET verified_at=now() WHERE id=:id"),
+               {"id": row["id"]})
+    for child_id in children:
+        for event_type, enabled in (("arrived", body.arrival), ("departed", body.departure)):
+            if enabled:
+                db.execute(text("""
+                  INSERT INTO public.reads_parent_sms_consents
+                    (guardian_auth_user_id,child_auth_user_id,institution_id,phone_number,event_type,consented_at,withdrawn_at,updated_at)
+                  VALUES(:guardian,:child,:school,:phone,:event,now(),NULL,now())
+                  ON CONFLICT(institution_id,guardian_auth_user_id,child_auth_user_id,event_type)
+                  DO UPDATE SET phone_number=EXCLUDED.phone_number,consented_at=now(),withdrawn_at=NULL,updated_at=now()
+                """), {"guardian": actor.auth_user_id, "child": child_id, "school": body.institution_id,
+                       "phone": body.phone_number, "event": event_type})
+                db.execute(text("""
+                  INSERT INTO public.reads_school_sms_recipients
+                    (institution_id,child_auth_user_id,guardian_auth_user_id,event_type,phone_number,enabled,consent_confirmed,updated_by)
+                  VALUES(:school,:child,:guardian,:event,:phone,true,true,:guardian)
+                  ON CONFLICT(institution_id,child_auth_user_id,guardian_auth_user_id,event_type)
+                  DO UPDATE SET phone_number=EXCLUDED.phone_number,enabled=true,consent_confirmed=true,
+                    updated_by=EXCLUDED.updated_by,updated_at=now()
+                """), {"school": body.institution_id, "child": child_id, "guardian": actor.auth_user_id,
+                       "event": event_type, "phone": body.phone_number})
+            else:
+                db.execute(text("""
+                  UPDATE public.reads_parent_sms_consents SET withdrawn_at=now(),updated_at=now()
+                  WHERE institution_id=:school AND guardian_auth_user_id=:guardian
+                    AND child_auth_user_id=:child AND event_type=:event AND withdrawn_at IS NULL
+                """), {"school": body.institution_id, "guardian": actor.auth_user_id,
+                       "child": child_id, "event": event_type})
+                db.execute(text("""
+                  UPDATE public.reads_school_sms_recipients SET enabled=false,consent_confirmed=false,updated_by=:guardian,updated_at=now()
+                  WHERE institution_id=:school AND guardian_auth_user_id=:guardian
+                    AND child_auth_user_id=:child AND event_type=:event
+                """), {"school": body.institution_id, "guardian": actor.auth_user_id,
+                       "child": child_id, "event": event_type})
+    audit_consent(db, body.institution_id, actor.auth_user_id, "parent_sms_consent_updated", body.phone_number)
+    db.commit()
+    return {"verified": True, "children_updated": len(children), "arrival": body.arrival, "departure": body.departure}
+
+
+@router.post("/parent/sms-preferences/withdraw")
+def withdraw_parent_sms_consent(body: ParentSmsPreferences, db: Session = Depends(get_authenticated_db)):
+    actor = guardian_actor(db)
+    children = require_active_family(db, actor.auth_user_id, body.institution_id)
+    if not body.arrival and not body.departure:
+        raise HTTPException(422, "Choose arrival and/or departure notifications to withdraw.")
+    events = (["arrived"] if body.arrival else []) + (["departed"] if body.departure else [])
+    for child_id in children:
+        for event_type in events:
+            db.execute(text("""
+              UPDATE public.reads_parent_sms_consents SET withdrawn_at=now(),updated_at=now()
+              WHERE institution_id=:school AND guardian_auth_user_id=:guardian
+                AND child_auth_user_id=:child AND event_type=:event AND withdrawn_at IS NULL
+            """), {"school": body.institution_id, "guardian": actor.auth_user_id,
+                   "child": child_id, "event": event_type})
+            db.execute(text("""
+              UPDATE public.reads_school_sms_recipients SET enabled=false,consent_confirmed=false,
+                updated_by=:guardian,updated_at=now()
+              WHERE institution_id=:school AND guardian_auth_user_id=:guardian
+                AND child_auth_user_id=:child AND event_type=:event
+            """), {"school": body.institution_id, "guardian": actor.auth_user_id,
+                   "child": child_id, "event": event_type})
+    audit_consent(db, body.institution_id, actor.auth_user_id, "parent_sms_consent_withdrawn", "")
+    db.commit()
+    return {"withdrawn": True, "children_updated": len(children), "events": events}
