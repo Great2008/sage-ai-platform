@@ -231,20 +231,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("""
-    DROP FUNCTION IF EXISTS public.sage_recover_stale_attendance_sms();
-    DROP FUNCTION IF EXISTS public.sage_fail_sms_preparation(uuid,text);
-    DROP FUNCTION IF EXISTS public.sage_finish_attendance_sms(uuid,text,text,text);
-    DROP FUNCTION IF EXISTS public.sage_prepare_attendance_sms(uuid,text,integer);
-    DROP FUNCTION IF EXISTS public.sage_claim_attendance_sms(integer);
-    DROP INDEX IF EXISTS public.reads_attendance_sms_dispatch_idx;
-    ALTER TABLE public.reads_attendance_sms_outbox
-      DROP COLUMN IF EXISTS completed_at,DROP COLUMN IF EXISTS last_attempt_at,
-      DROP COLUMN IF EXISTS locked_until,DROP COLUMN IF EXISTS next_attempt_at,
-      DROP COLUMN IF EXISTS attempts;
-    ALTER TABLE public.reads_attendance_sms_outbox
-      DROP CONSTRAINT IF EXISTS reads_attendance_sms_outbox_status_check;
-    ALTER TABLE public.reads_attendance_sms_outbox
-      ADD CONSTRAINT reads_attendance_sms_outbox_status_check
-      CHECK (status IN ('awaiting_contact','queued','sent','failed','skipped'));
-    """)
+    raise RuntimeError(
+        "SMS dispatch and wallet ledger history are retained; use a reviewed forward migration."
+    )
