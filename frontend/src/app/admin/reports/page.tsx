@@ -5,7 +5,8 @@ import AppShell from "@/components/layout/AppShell";
 import { getAuthenticatedProfile } from "@/lib/api";
 import { getAcademicSessions, getInstitutionClasses, type AcademicSession, type InstitutionClass } from "@/lib/institution-academics";
 import { getInstitutionLearningReport, type InstitutionLearningReport } from "@/lib/institution-reports";
-import { RefreshCw } from "lucide-react";
+import { institutionReportToCsv } from "@/lib/institution-report-csv";
+import { Download, RefreshCw } from "lucide-react";
 
 export default function InstitutionReportsPage() {
   const [sessions, setSessions] = useState<AcademicSession[]>([]);
@@ -62,6 +63,20 @@ export default function InstitutionReportsPage() {
     }
   }
 
+  function exportCsv() {
+    if (!report) return;
+    const csv = institutionReportToCsv(report);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `reads-learning-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   return (
     <AppShell title="Institution Reports">
       <main style={{ maxWidth: 1100, margin: "0 auto", padding: "12px 0 44px" }}>
@@ -91,6 +106,7 @@ export default function InstitutionReportsPage() {
           </div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button type="submit" disabled={loading} style={primary}><RefreshCw size={16} /> {loading ? "Loading…" : "Generate report"}</button>
+            <button type="button" onClick={exportCsv} disabled={!report || loading} style={secondary}><Download size={16} /> Export CSV</button>
           </div>
         </form>
         {report && <>
@@ -130,6 +146,7 @@ const filters = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax
 const field = { display: "flex", flexDirection: "column" as const, gap: 6, color: "#51475b", fontSize: 13, fontWeight: 650 };
 const input = { width: "100%", boxSizing: "border-box" as const, border: "1px solid #d9d1e0", borderRadius: 8, padding: "10px 11px", color: "#30243a", background: "#fff" };
 const primary = { display: "inline-flex", alignItems: "center", gap: 8, border: 0, borderRadius: 8, background: "#593d72", color: "#fff", padding: "10px 14px", fontWeight: 700, cursor: "pointer" };
+const secondary = { ...primary, background: "#eee8f3", color: "#4b365d" };
 const metrics = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginTop: 18 };
 const metric = { ...panel, display: "flex", flexDirection: "column" as const, gap: 8, color: "#71687a" };
 const th = { textAlign: "left" as const, borderBottom: "1px solid #e8e2ee", padding: "10px 8px", color: "#655b70", fontSize: 12 };
