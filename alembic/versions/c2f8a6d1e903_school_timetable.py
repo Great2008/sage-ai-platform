@@ -23,12 +23,14 @@ def upgrade() -> None:
       published_at timestamptz,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
-      UNIQUE(institution_id,academic_session_id,class_id),
       CHECK ((status='published' AND published_at IS NOT NULL)
           OR (status<>'published' AND published_at IS NULL))
     );
     CREATE INDEX academic_timetables_school_session_idx
       ON public.academic_timetables(institution_id,academic_session_id,status);
+    CREATE UNIQUE INDEX academic_timetables_one_current_per_class
+      ON public.academic_timetables(institution_id,academic_session_id,class_id)
+      WHERE status<>'archived';
 
     CREATE TABLE public.timetable_slots (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
