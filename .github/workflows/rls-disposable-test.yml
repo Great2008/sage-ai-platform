@@ -718,6 +718,13 @@ jobs:
             'Teacher C', 'teacher-c@example.invalid', 'teacher',
             '10000000-0000-4000-8000-000000000001', true
           );
+          INSERT INTO users (id, auth_user_id, full_name, email, role, institution_id, is_active)
+          VALUES (
+            '10000000-0000-4000-8000-000000000024',
+            '20000000-0000-4000-8000-000000000024',
+            'Teacher D', 'teacher-d@example.invalid', 'teacher',
+            '10000000-0000-4000-8000-000000000001', true
+          );
 
           INSERT INTO institution_classes (
             id, institution_id, academic_session_id, name, grade_level, capacity, is_active
@@ -729,7 +736,7 @@ jobs:
           VALUES
             ('60000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000021', 'Mathematics', true),
             ('60000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000023', 'Physics', true),
-            ('60000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000023', 'Chemistry', true);
+            ('60000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000024', 'Chemistry', true);
 
           INSERT INTO academic_timetables (
             id, institution_id, academic_session_id, class_id, title, status, created_by
