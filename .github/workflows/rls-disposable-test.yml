@@ -857,6 +857,9 @@ jobs:
                OR (SELECT count(*) FROM timetable_slots) <> 2 THEN
               RAISE EXCEPTION 'FAIL: student can see a timetable outside their active enrolment';
             END IF;
+            IF (SELECT count(*) FROM teaching_assignments) <> 1 THEN
+              RAISE EXCEPTION 'FAIL: student cannot read the assigned teachers for their published timetable';
+            END IF;
             IF (SELECT count(*) FROM users WHERE id='10000000-0000-4000-8000-000000000021') <> 1
                OR (SELECT count(*) FROM users WHERE id='10000000-0000-4000-8000-000000000023') <> 0 THEN
               RAISE EXCEPTION 'FAIL: student teacher-name visibility is not scoped to their class';
