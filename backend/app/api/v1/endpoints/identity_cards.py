@@ -82,7 +82,7 @@ class ConfirmPickupRequest(BaseModel):
 
 class SchoolCardBrandingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    display_name: str | None = Field(default=None, min_length=2, max_length=120)
+    display_name: str | None = Field(default=None, max_length=120)
     logo_url: str | None = Field(default=None, max_length=500)
     primary_color: str = Field(default="#593D72", pattern=r"^#[0-9A-Fa-f]{6}$")
     accent_color: str = Field(default="#B8A5C9", pattern=r"^#[0-9A-Fa-f]{6}$")
@@ -90,12 +90,22 @@ class SchoolCardBrandingRequest(BaseModel):
     show_card_number: bool = True
     show_expiry: bool = True
 
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, value):
+        if value is not None:
+            value = value.strip()
+            if value and len(value) < 2:
+                raise ValueError("Printed school name must contain at least two characters.")
+            return value or None
+        return value
+
     @field_validator("logo_url")
     @classmethod
     def validate_logo_url(cls, value):
         if value is not None:
             parsed = urlsplit(value)
-            if parsed.scheme != "https" or not parsed.netloc or any(ch.isspace() for ch in value):
+            if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or any(ch.isspace() for ch in value):
                 raise ValueError("Logo URL must be a valid HTTPS address.")
         return value
 
