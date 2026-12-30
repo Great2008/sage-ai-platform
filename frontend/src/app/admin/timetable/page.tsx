@@ -173,10 +173,15 @@ export default function TimetablePage() {
         "/api/v1/institutions/academic/timetables/" + timetable.id + "/" + action,
         { method: "POST" }
       );
-      setTimetable(result.timetable);
+      if (action === "archive") {
+        setTimetable(null);
+        setSlots([]);
+      } else {
+        setTimetable(result.timetable);
+      }
       setNotice(action === "publish" ? "Timetable published to the class." : "Timetable archived.");
       await loadSessionTimetables();
-      await loadClassTimetable();
+      if (action === "publish") await loadClassTimetable();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update timetable.");
     } finally { setBusy(false); }
