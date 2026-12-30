@@ -1,0 +1,220 @@
+import secrets
+from datetime import datetime, timezone
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from app.core.security import get_authenticated_db
+from app.models.identity import User
+
+router = APIRouter()
+
+
+class AttendanceSettingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sms_on_arrival: bool = False
+    sms_on_departure: bool = False
+
+
+class AttendanceRecordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    student_auth_user_ids: list[UUID] = Field(min_length=1, max_length=100)
+    event_type: str = Field(pattern=r"^(arrived|departed)$")
+    source: str = Field(default="manual", pattern=r"^(manual|id_card|bulk)$")
+
+
+class AttendanceScanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    qr_token: str = Field(min_length=40, max_length=200)
+    event_type: str = Field(pattern=r"^(arrived|departed)$")
+
+
+def attendance_actor(db: Session) -> User:
+    try:
+        auth_id = UUID(str(db.info["sage_claims"]["sub"]))
+    except (KeyError, ValueError, TypeError):
+        raise HTTPException(401, "Authenticated identity unavailable.")
+    actor = db.query(User).filter(User.auth_user_id == auth_id).one_or_none()
+    if not actor or not actor.is_active or actor.role not in ("institution_admin", "teacher") or not actor.institution_id:
+        raise HTTPException(403, "Only authorised school staff can record attendance.")
+    return actor
+
+
+def family_students(db: Session, school_id: UUID, student_id: UUID) -> list[dict]:
+    rows = db.execute(text("""
+      SELECT DISTINCT sibling.auth_user_id, sibling.full_name,
+             ident.reads_user_id,
+             EXISTS(SELECT 1 FROM public.reads_id_cards card
+                    WHERE card.auth_user_id=sibling.auth_user_id
+                      AND card.institution_id=:school AND card.category='student'
+                      AND card.status='active'
+                      AND (card.expires_at IS NULL OR card.expires_at>now())) AS has_active_card
+      FROM public.reads_guardian_school_access anchor
+      JOIN public.reads_guardian_school_access relation
+        ON relation.guardian_auth_user_id=anchor.guardian_auth_user_id
+       AND relation.institution_id=anchor.institution_id AND relation.status='active'
+      JOIN public.users sibling ON sibling.auth_user_id=relation.child_auth_user_id
+       AND sibling.institution_id=:school AND sibling.role='student' AND sibling.is_active=true
+      LEFT JOIN public.reads_identity_credentials ident ON ident.auth_user_id=sibling.auth_user_id
+      WHERE anchor.child_auth_user_id=:student AND anchor.institution_id=:school
+        AND anchor.status='active'
+      ORDER BY sibling.full_name
+    """), {"school":school_id,"student":student_id}).mappings().all()
+    return [{"auth_user_id":str(r["auth_user_id"]),"full_name":r["full_name"],
+             "reads_user_id":r["reads_user_id"],"has_active_card":r["has_active_card"]} for r in rows]
+
+
+@router.get("/attendance/settings")
+def get_attendance_settings(db: Session = Depends(get_authenticated_db)):
+    actor=attendance_actor(db)
+    if actor.role != "institution_admin":
+        raise HTTPException(403,"Only school administrators can view or change SMS settings.")
+    row=db.execute(text("""SELECT sms_on_arrival,sms_on_departure FROM public.reads_school_attendance_settings
+      WHERE institution_id=:school"""),{"school":actor.institution_id}).mappings().first()
+    return dict(row) if row else {"sms_on_arrival":False,"sms_on_departure":False}
+
+
+@router.put("/attendance/settings")
+def update_attendance_settings(body: AttendanceSettingsRequest, db: Session = Depends(get_authenticated_db)):
+    actor=attendance_actor(db)
+    if actor.role != "institution_admin":
+        raise HTTPException(403,"Only school administrators can change SMS settings.")
+    db.execute(text("""INSERT INTO public.reads_school_attendance_settings
+      (institution_id,sms_on_arrival,sms_on_departure,updated_by)
+      VALUES(:school,:arrival,:departure,:actor)
+      ON CONFLICT(institution_id) DO UPDATE SET sms_on_arrival=EXCLUDED.sms_on_arrival,
+        sms_on_departure=EXCLUDED.sms_on_departure,updated_by=EXCLUDED.updated_by,updated_at=now()"""),
+      {"school":actor.institution_id,"arrival":body.sms_on_arrival,
+       "departure":body.sms_on_departure,"actor":actor.auth_user_id})
+    db.commit()
+    return {"sms_on_arrival":body.sms_on_arrival,"sms_on_departure":body.sms_on_departure}
+
+
+@router.get("/attendance/students")
+def search_attendance_students(q: str = "", db: Session = Depends(get_authenticated_db)):
+    actor=attendance_actor(db)
+    term=q.strip()
+    rows=db.execute(text("""
+      SELECT u.auth_user_id,u.full_name,u.email,i.reads_user_id,
+        (SELECT max(e.event_at) FROM public.reads_student_attendance_events e
+         WHERE e.institution_id=:school AND e.student_auth_user_id=u.auth_user_id) AS last_event_at,
+        (SELECT e.event_type FROM public.reads_student_attendance_events e
+         WHERE e.institution_id=:school AND e.student_auth_user_id=u.auth_user_id
+         ORDER BY e.event_at DESC LIMIT 1) AS last_event_type
+      FROM public.users u
+      LEFT JOIN public.reads_identity_credentials i ON i.auth_user_id=u.auth_user_id
+      WHERE u.institution_id=:school AND u.role='student' AND u.is_active=true
+        AND (:term='' OR u.full_name ILIKE :like OR u.email ILIKE :like OR i.reads_user_id ILIKE :like)
+      ORDER BY u.full_name LIMIT 250
+    """),{"school":actor.institution_id,"term":term,"like":"%"+term+"%"}).mappings().all()
+    return {"students":[{"auth_user_id":str(r["auth_user_id"]),"full_name":r["full_name"],
+      "email":r["email"],"reads_user_id":r["reads_user_id"],
+      "last_event_at":r["last_event_at"].isoformat() if r["last_event_at"] else None,
+      "last_event_type":r["last_event_type"]} for r in rows]}
+
+
+@router.get("/attendance/family/{student_auth_user_id}")
+def get_student_family(student_auth_user_id: UUID, db: Session = Depends(get_authenticated_db)):
+    actor=attendance_actor(db)
+    exists=db.execute(text("""SELECT 1 FROM public.users WHERE auth_user_id=:student
+      AND institution_id=:school AND role='student' AND is_active=true"""),
+      {"student":student_auth_user_id,"school":actor.institution_id}).first()
+    if not exists: raise HTTPException(404,"Student not found in this school.")
+    return {"students":family_students(db,actor.institution_id,student_auth_user_id)}
+
+
+def _verify_qr(token: str) -> UUID:
+    import base64, hashlib, hmac
+    from app.core.config import get_settings
+    secret=get_settings().SAGE_ID_QR_SECRET
+    if not secret or len(secret)<32:
+        raise HTTPException(503,"ID card QR signing secret is not configured.")
+    try:
+        raw,signature=token.split(".",1)
+        card_id=UUID(raw)
+        supplied=base64.urlsafe_b64decode(signature+"="*((4-len(signature)%4)%4))
+        expected=hmac.new(secret.encode(),raw.encode(),hashlib.sha256).digest()
+    except (ValueError,TypeError):
+        raise HTTPException(400,"Invalid ID card QR credential.")
+    if not hmac.compare_digest(supplied,expected):
+        raise HTTPException(401,"Invalid ID card QR signature.")
+    return card_id
+
+
+@router.post("/attendance/scan")
+def scan_student_card(body: AttendanceScanRequest, db: Session = Depends(get_authenticated_db)):
+    actor=attendance_actor(db)
+    card_id=_verify_qr(body.qr_token)
+    card=db.execute(text("""SELECT c.auth_user_id,c.category,c.status,c.expires_at,u.full_name
+      FROM public.reads_id_cards c JOIN public.users u ON u.auth_user_id=c.auth_user_id
+      WHERE c.id=:card AND c.institution_id=:school"""),
+      {"card":card_id,"school":actor.institution_id}).mappings().first()
+    if not card or card["category"]!="student" or card["status"]!="active" or (card["expires_at"] and card["expires_at"]<=datetime.now(timezone.utc)):
+        raise HTTPException(403,"This is not an active student card for this school.")
+    siblings=family_students(db,actor.institution_id,card["auth_user_id"])
+    return {"student":{"auth_user_id":str(card["auth_user_id"]),"full_name":card["full_name"]},
+            "family_students":siblings,"family_selection_required":len(siblings)>1,
+            "event_type":body.event_type}
+
+
+@router.post("/attendance/events")
+def record_attendance(body: AttendanceRecordRequest, db: Session = Depends(get_authenticated_db)):
+    actor=attendance_actor(db)
+    ids=list(dict.fromkeys(body.student_auth_user_ids))
+    rows=db.execute(text("""SELECT auth_user_id FROM public.users
+      WHERE institution_id=:school AND role='student' AND is_active=true
+        AND auth_user_id=ANY(:ids)"""),{"school":actor.institution_id,"ids":ids}).scalars().all()
+    if len(rows)!=len(ids):
+        raise HTTPException(404,"One or more selected students are not active students in this school.")
+    settings=db.execute(text("""SELECT sms_on_arrival,sms_on_departure
+      FROM public.reads_school_attendance_settings WHERE institution_id=:school"""),
+      {"school":actor.institution_id}).mappings().first()
+    sms_enabled=bool(settings and (settings["sms_on_arrival"] if body.event_type=="arrived" else settings["sms_on_departure"]))
+    batch=UUID(bytes=secrets.token_bytes(16),version=4)
+    created=[]
+    for student_id in ids:
+        latest=db.execute(text("""SELECT event_type FROM public.reads_student_attendance_events
+          WHERE institution_id=:school AND student_auth_user_id=:student
+          ORDER BY event_at DESC LIMIT 1 FOR UPDATE"""),
+          {"school":actor.institution_id,"student":student_id}).scalar()
+        if latest==body.event_type:
+            continue
+        event_id=UUID(bytes=secrets.token_bytes(16),version=4)
+        db.execute(text("""INSERT INTO public.reads_student_attendance_events
+          (id,institution_id,student_auth_user_id,event_type,recorded_by,source,family_batch_id)
+          VALUES(:id,:school,:student,:event,:actor,:source,:batch)"""),
+          {"id":event_id,"school":actor.institution_id,"student":student_id,
+           "event":body.event_type,"actor":actor.auth_user_id,"source":body.source,"batch":batch})
+        if sms_enabled:
+            guardians=db.execute(text("""SELECT DISTINCT guardian_auth_user_id
+              FROM public.reads_guardian_school_access
+              WHERE child_auth_user_id=:student AND institution_id=:school AND status='active'"""),
+              {"student":student_id,"school":actor.institution_id}).scalars().all()
+            for guardian_id in guardians:
+                db.execute(text("""INSERT INTO public.reads_attendance_sms_outbox
+                  (attendance_event_id,institution_id,guardian_auth_user_id,student_auth_user_id,event_type,status)
+                  VALUES(:event,:school,:guardian,:student,:type,'awaiting_contact')
+                  ON CONFLICT(attendance_event_id,guardian_auth_user_id) DO NOTHING"""),
+                  {"event":event_id,"school":actor.institution_id,"guardian":guardian_id,
+                   "student":student_id,"type":body.event_type})
+        created.append({"event_id":str(event_id),"student_auth_user_id":str(student_id)})
+    db.commit()
+    return {"recorded":created,"skipped_duplicates":len(ids)-len(created),
+            "sms_enabled":sms_enabled,
+            "sms_status":"awaiting_parent_contact_and_provider_setup" if sms_enabled else "disabled_by_school"}
+
+
+@router.post("/attendance/scan-and-record")
+def scan_and_record_attendance(body: AttendanceScanRequest, db: Session = Depends(get_authenticated_db)):
+    actor=attendance_actor(db)
+    card_id=_verify_qr(body.qr_token)
+    card=db.execute(text("""SELECT c.auth_user_id,c.category,c.status,c.expires_at
+      FROM public.reads_id_cards c WHERE c.id=:card AND c.institution_id=:school"""),
+      {"card":card_id,"school":actor.institution_id}).mappings().first()
+    if not card or card["category"]!="student" or card["status"]!="active" or (card["expires_at"] and card["expires_at"]<=datetime.now(timezone.utc)):
+        raise HTTPException(403,"This is not an active student card for this school.")
+    family=family_students(db,actor.institution_id,card["auth_user_id"])
+    return {"scanned_student_auth_user_id":str(card["auth_user_id"]),
+            "family_students":family,"family_selection_required":len(family)>1,
+            "message":"Select which family members have arrived or are leaving, then submit the selected students."}
