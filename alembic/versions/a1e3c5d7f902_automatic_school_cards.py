@@ -30,7 +30,11 @@ def upgrade() -> None:
             AND (
               NOT NEW.is_active
               OR institution_id IS DISTINCT FROM NEW.institution_id
-              OR category <> CASE WHEN NEW.role='student' THEN 'student' ELSE 'staff' END
+              OR category <> CASE
+                WHEN NEW.role='student' THEN 'student'
+                WHEN NEW.role IN ('teacher','institution_admin') THEN 'staff'
+                ELSE ''
+              END
             )
           RETURNING id,institution_id
         LOOP
