@@ -100,12 +100,12 @@ The initial identity, ID-card, safeguarding and attendance foundation was merged
 
 ## READS SMS recipient controls and prepaid wallet milestone
 
-- Schools can configure a separate parent/guardian recipient for each child and event type (arrival or departure), with a Nigerian mobile number, enabled/disabled selection and recorded consent confirmation.
+- Parents/guardians verify their own Nigerian mobile number and grant separate arrival/departure consent for each linked child and school. Schools may enable or disable delivery only after that consent exists.
 - An attendance transaction creates grouped outbox rows only for guardians selected by the school, whose active guardian-child-school link is still valid and whose notification consent is confirmed. Each guardian's message is scoped to the children they are authorised to access.
 - Schools can configure an IANA timezone (default `Africa/Lagos`) for local arrival/departure timestamps. The SMS message builder supports an individual timestamp for each child in a grouped family message.
 - SMS wallet price is NGN 8 per SMS segment. The school dashboard shows the unit balance and provides Paystack checkout for purchases (minimum 10 units). Units are credited only after server-side Paystack transaction verification confirms a successful NGN payment for the exact expected amount and reference.
 - Wallet purchase intents and ledger entries are school-scoped. The SQL debit function uses a locked wallet row and an idempotent reference to prevent double debits; the attendance API does not create new outbox rows when the school's balance is zero.
-- **Not yet live:** no production Paystack secret or Africa's Talking credentials/sender ID have been configured. A durable SMS dispatcher, segment-aware wallet debit/refund around provider acceptance, provider delivery receipts/retries, and verified guardian phone/consent workflow remain required before outgoing SMS is enabled. The current recipient UI lets school admins enter a contact and record their consent confirmation; it is not an independent phone ownership verification flow.
+- **Not yet live:** no production Paystack secret or Africa's Talking credentials/sender ID have been configured. A durable SMS dispatcher, segment-aware wallet debit/refund around provider acceptance, and provider delivery receipts/retries remain required before outgoing SMS is enabled. Parent phone ownership verification and consent are implemented in PR #33 but await CI review, migration and production provider setup.
 
 
 ## Durable prepaid SMS dispatch milestone (PR #30)
