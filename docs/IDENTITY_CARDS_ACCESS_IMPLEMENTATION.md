@@ -159,3 +159,14 @@ The initial identity, ID-card, safeguarding and attendance foundation was merged
 - Each completed handover consumes one authorised use. Exhausted, expired, rejected or revoked credentials cannot be reused.
 - Revoking the underlying guardian-child school link automatically revokes its pending and active collector authorisations.
 - Parents can list only their own collector authorisations through a narrow security-definer function; credential hashes are never exposed to the parent API.
+
+
+## Automatic student and permanent staff card issuance (PR #38)
+
+- Active students automatically receive an individual school-scoped student card when their school account is created or assigned to a school.
+- Teachers and institution administrators automatically receive individual school-scoped staff cards.
+- The migration backfills existing active student, teacher and institution-administrator accounts that do not already have a card.
+- Each eligible account is assigned a READS User ID if it does not already have one.
+- If a user becomes inactive, changes school, or changes between student/staff/other roles, the old active card is revoked and audited. A new card is issued for a new eligible school/role only if no card already exists for that identity/school/category.
+- Revoked cards are not silently reactivated or duplicated; replacement remains an explicit school-admin action.
+- Parent family cards remain provisioned through the verified guardian sync flow.
