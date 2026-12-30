@@ -22,17 +22,18 @@ const INSTITUTIONS: NavItem = { href: "/admin/institutions", label: "Institution
 const ACADEMIC_REVIEW: NavItem = { href: "/admin/academic-review", label: "Assessment Review", hint: "Check assessment evidence", Icon: ShieldCheck };
 const PARENT_SMS: NavItem = { href: "/parent/sms", label: "SMS Preferences", hint: "Manage family arrival and departure updates", Icon: Bell };
 const PARENT_COLLECTORS: NavItem = { href: "/parent/collectors", label: "Child Collectors", hint: "Authorise temporary child collectors", Icon: ShieldCheck };
+const NOTIFICATIONS: NavItem = { href: "/notifications", label: "Notifications", hint: "Your learning updates and reminders", Icon: Bell };
 const SETTINGS: NavItem = { href: "/settings", label: "Settings", hint: "Your account", Icon: Settings };
 
 export function navFor(role: string | null): NavItem[] {
   switch (role) {
-    case "institution_admin": return [HOME, MY_ID, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, CLASS_LESSONS, REPORTS, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
-    case "teacher": return [HOME, MY_ID, ATTENDANCE, PICKUP, STUDIO, CLASS_LESSONS, REPORTS, SETTINGS];
-    case "sage_superadmin": return [HOME, MY_ID, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
-    case "student": return [HOME, MY_ID, LEARNING, SETTINGS];
+    case "institution_admin": return [HOME, MY_ID, NOTIFICATIONS, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, CLASS_LESSONS, REPORTS, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
+    case "teacher": return [HOME, MY_ID, NOTIFICATIONS, ATTENDANCE, PICKUP, STUDIO, CLASS_LESSONS, REPORTS, SETTINGS];
+    case "sage_superadmin": return [HOME, MY_ID, NOTIFICATIONS, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
+    case "student": return [HOME, MY_ID, NOTIFICATIONS, LEARNING, SETTINGS];
     case "guardian":
-    case "parent": return [HOME, MY_ID, PARENT_SMS, PARENT_COLLECTORS, SETTINGS];
-    default: return [HOME, MY_ID, SETTINGS];
+    case "parent": return [HOME, MY_ID, NOTIFICATIONS, PARENT_SMS, PARENT_COLLECTORS, SETTINGS];
+    default: return [HOME, MY_ID, NOTIFICATIONS, SETTINGS];
   }
 }
 

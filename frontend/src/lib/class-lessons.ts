@@ -58,6 +58,20 @@ export function assignLessonToClass(classId: string, lessonId: string, dueAt?: s
   );
 }
 
+export function updateClassLessonDueDate(classId: string, assignmentId: string, dueAt: string | null) {
+  return sageApiFetch<{ assignment: ClassAssignedLesson }>(
+    `/api/v1/institutions/academic/classes/${encodeURIComponent(classId)}/lessons/${encodeURIComponent(assignmentId)}`,
+    { method: "PATCH", body: JSON.stringify({ due_at: dueAt }) },
+  );
+}
+
+export function removeClassLesson(classId: string, assignmentId: string) {
+  return sageApiFetch<void>(
+    `/api/v1/institutions/academic/classes/${encodeURIComponent(classId)}/lessons/${encodeURIComponent(assignmentId)}`,
+    { method: "DELETE" },
+  );
+}
+
 export function getClassLearningActivity(classId: string) {
   return sageApiFetch<ClassLearningActivity>(
     `/api/v1/institutions/academic/classes/${encodeURIComponent(classId)}/learning-activity`,

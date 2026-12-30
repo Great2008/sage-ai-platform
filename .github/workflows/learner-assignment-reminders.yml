@@ -1,0 +1,39 @@
+name: READS learner assignment reminders
+
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reads-learner-assignment-reminders
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate reminder configuration
+        env:
+          SAGE_LEARNER_REMINDER_URL: ${{ secrets.SAGE_LEARNER_REMINDER_URL }}
+          SAGE_LEARNER_REMINDER_SECRET: ${{ secrets.SAGE_LEARNER_REMINDER_SECRET }}
+        run: |
+          if [ -z "$SAGE_LEARNER_REMINDER_URL" ] || [ -z "$SAGE_LEARNER_REMINDER_SECRET" ]; then
+            echo "::error::Configure SAGE_LEARNER_REMINDER_URL and SAGE_LEARNER_REMINDER_SECRET repository secrets."
+            exit 1
+          fi
+      - name: Create due-soon in-app notifications
+        env:
+          SAGE_LEARNER_REMINDER_URL: ${{ secrets.SAGE_LEARNER_REMINDER_URL }}
+          SAGE_LEARNER_REMINDER_SECRET: ${{ secrets.SAGE_LEARNER_REMINDER_SECRET }}
+        run: |
+          response=$(curl --silent --show-error --fail-with-body \
+            --max-time 30 \
+            --request POST \
+            --header "X-SAGE-Reminder-Secret: $SAGE_LEARNER_REMINDER_SECRET" \
+            "$SAGE_LEARNER_REMINDER_URL")
+          echo "$response"

@@ -11,6 +11,7 @@ from app.models.institution_academics import (
     ClassLessonAssignment, InstitutionClass, StudentEnrolment, TeachingAssignment,
 )
 from app.models.lesson import Lesson, LessonVersion, LessonProgress
+from app.models.notification import UserNotification
 from app.models.student import StudentProfile
 
 router = APIRouter()
@@ -19,6 +20,11 @@ router = APIRouter()
 class AssignLessonRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     lesson_id: UUID
+    due_at: datetime | None = None
+
+
+class UpdateClassLessonRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     due_at: datetime | None = None
 
 
@@ -189,9 +195,108 @@ def assign_class_lesson(class_id: UUID, request: AssignLessonRequest, db: Sessio
             due_at=due_at,
         )
         db.add(item)
+    # Persist one in-app notification for every currently enrolled learner.
+    # The unique source key makes retries safe and keeps notifications private
+    # to the learner's own SAGE account.
+    db.flush()
+    db.refresh(item)
+    enrolments = db.query(StudentEnrolment.student_user_id).join(
+        User, User.id == StudentEnrolment.student_user_id
+    ).filter(
+        StudentEnrolment.class_id == class_id,
+        StudentEnrolment.institution_id == actor.institution_id,
+        StudentEnrolment.status == "active",
+        User.is_active.is_(True),
+        User.role == "student",
+    ).all()
+    assigned_marker = item.assigned_at.isoformat() if item.assigned_at else str(item.id)
+    due_text = f" It is due {due_at.astimezone(timezone.utc).strftime('%d %b %Y at %H:%M UTC')}." if due_at else ""
+    for (student_user_id,) in enrolments:
+        db.add(UserNotification(
+            user_id=student_user_id,
+            notification_type="lesson_assigned",
+            title="New lesson assigned",
+            message=f"{lesson.title} has been assigned to your class.{due_text}",
+            action_url=f"/learning/lessons/{lesson.id}",
+            source_key=f"class-lesson:{item.id}:assigned:{assigned_marker}",
+        ))
     db.commit()
     db.refresh(item)
     return {"assignment": _assignment_json(item, lesson, version)}
+
+
+@router.patch("/classes/{class_id}/lessons/{assignment_id}")
+def update_class_lesson(
+    class_id: UUID,
+    assignment_id: UUID,
+    request: UpdateClassLessonRequest,
+    db: Session = Depends(get_authenticated_db),
+):
+    actor = _actor(db)
+    _class_access(db, actor, class_id)
+    assignment = db.query(ClassLessonAssignment).filter(
+        ClassLessonAssignment.id == assignment_id,
+        ClassLessonAssignment.class_id == class_id,
+        ClassLessonAssignment.institution_id == actor.institution_id,
+        ClassLessonAssignment.is_active.is_(True),
+    ).one_or_none()
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Active class lesson assignment not found.")
+    lesson = db.query(Lesson).filter(
+        Lesson.id == assignment.lesson_id,
+        Lesson.institution_id == actor.institution_id,
+    ).one_or_none()
+    if lesson is None:
+        raise HTTPException(status_code=404, detail="Assigned lesson not found.")
+    if actor.role == "teacher" and db.query(TeachingAssignment.id).filter(
+        TeachingAssignment.class_id == class_id,
+        TeachingAssignment.teacher_user_id == actor.id,
+        TeachingAssignment.subject == lesson.subject,
+        TeachingAssignment.is_active.is_(True),
+    ).first() is None:
+        raise HTTPException(status_code=403, detail="You may manage assignments only for subjects you teach in this class.")
+    if "due_at" not in request.model_fields_set:
+        raise HTTPException(status_code=422, detail="Provide a due_at value; use null to remove the due date.")
+    _validate_due_at(request.due_at)
+    assignment.due_at = request.due_at
+    db.commit()
+    db.refresh(assignment)
+    version = db.query(LessonVersion).filter(LessonVersion.id == assignment.lesson_version_id).one()
+    return {"assignment": _assignment_json(assignment, lesson, version)}
+
+
+@router.delete("/classes/{class_id}/lessons/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_class_lesson(
+    class_id: UUID,
+    assignment_id: UUID,
+    db: Session = Depends(get_authenticated_db),
+):
+    actor = _actor(db)
+    _class_access(db, actor, class_id)
+    assignment = db.query(ClassLessonAssignment).filter(
+        ClassLessonAssignment.id == assignment_id,
+        ClassLessonAssignment.class_id == class_id,
+        ClassLessonAssignment.institution_id == actor.institution_id,
+        ClassLessonAssignment.is_active.is_(True),
+    ).one_or_none()
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Active class lesson assignment not found.")
+    lesson = db.query(Lesson).filter(
+        Lesson.id == assignment.lesson_id,
+        Lesson.institution_id == actor.institution_id,
+    ).one_or_none()
+    if lesson is None:
+        raise HTTPException(status_code=404, detail="Assigned lesson not found.")
+    if actor.role == "teacher" and db.query(TeachingAssignment.id).filter(
+        TeachingAssignment.class_id == class_id,
+        TeachingAssignment.teacher_user_id == actor.id,
+        TeachingAssignment.subject == lesson.subject,
+        TeachingAssignment.is_active.is_(True),
+    ).first() is None:
+        raise HTTPException(status_code=403, detail="You may manage assignments only for subjects you teach in this class.")
+    assignment.is_active = False
+    db.commit()
+    return None
 
 
 @router.get("/classes/{class_id}/learning-activity")
