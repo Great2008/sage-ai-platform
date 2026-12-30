@@ -30,7 +30,10 @@ def build_attendance_message(school_name: str, child_names: list[str], event_typ
         family = f"{names[0]} and {names[1]}"
     else:
         family = ", ".join(names[:-1]) + f" and {names[-1]}"
-    action = "arrived at" if event_type == "arrived" else "have been signed out from"
+    if event_type == "arrived":
+        action = "has arrived at" if len(names) == 1 else "have arrived at"
+    else:
+        action = "has been signed out of" if len(names) == 1 else "have been signed out of"
     return f"READS: {family} {action} {school_name}."
 
 
