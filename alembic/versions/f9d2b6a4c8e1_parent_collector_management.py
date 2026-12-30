@@ -14,10 +14,6 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("""
-    CREATE POLICY reads_guardian_collector_parent_select
-      ON public.reads_guardian_collector_authorizations FOR SELECT TO sage_app
-      USING (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true));
-
     CREATE FUNCTION public.sage_parent_list_collectors(p_school uuid)
     RETURNS TABLE(
       authorization_id uuid,child_auth_user_id uuid,child_name text,
@@ -85,5 +81,4 @@ def downgrade() -> None:
     DROP FUNCTION IF EXISTS public.sage_revoke_collectors_on_guardian_unlink();
     DROP FUNCTION IF EXISTS public.sage_parent_revoke_collector(uuid);
     DROP FUNCTION IF EXISTS public.sage_parent_list_collectors(uuid);
-    DROP POLICY IF EXISTS reads_guardian_collector_parent_select ON public.reads_guardian_collector_authorizations;
     """)
