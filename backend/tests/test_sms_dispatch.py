@@ -1,6 +1,7 @@
 import unittest
 
 from app.api.v1.endpoints.sms_dispatch import _authorised_dispatch, _message_payload
+from app.services.sms_gateway import is_valid_nigerian_phone
 
 
 class SmsDispatchTests(unittest.TestCase):
@@ -25,6 +26,13 @@ class SmsDispatchTests(unittest.TestCase):
         self.assertIn("Ada - 7:42 AM", message)
         self.assertIn("David - 7:45 AM", message)
         self.assertGreaterEqual(segments, 1)
+
+    def test_nigerian_phone_validation_matches_gateway_format(self):
+        self.assertTrue(is_valid_nigerian_phone("+2348031234567"))
+        self.assertTrue(is_valid_nigerian_phone("+2347012345678"))
+        self.assertFalse(is_valid_nigerian_phone("08031234567"))
+        self.assertFalse(is_valid_nigerian_phone("+234803123456"))
+        self.assertFalse(is_valid_nigerian_phone("+23480312345678"))
 
     def test_payload_rejects_empty_child_data(self):
         row = {
