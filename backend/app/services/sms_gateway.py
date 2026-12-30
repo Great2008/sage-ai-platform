@@ -63,6 +63,11 @@ def estimate_sms_segments(message: str) -> int:
     return max(1, (length + 66) // 67) if length > 70 else 1
 
 
+def is_valid_nigerian_phone(phone_number: str) -> bool:
+    import re
+    return bool(re.fullmatch(r"\+234[789][01]\d{8}", phone_number or ""))
+
+
 def is_configured() -> bool:
     """Whether the transactional provider can be called without exposing secrets."""
     settings = get_settings()
@@ -85,7 +90,7 @@ def send_transactional_sms(phone_number: str, message: str) -> SmsResult:
     )
     if not username or not api_key or not sender_id:
         raise RuntimeError("Africa's Talking SMS credentials and approved sender ID are not configured.")
-    if not phone_number.startswith("+234") or len(phone_number) < 14 or len(phone_number) > 15:
+    if not is_valid_nigerian_phone(phone_number):
         raise ValueError("Parent phone number must be a valid Nigerian E.164 number.")
     if not message.strip():
         raise ValueError("SMS message cannot be empty.")
