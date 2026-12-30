@@ -14,10 +14,6 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("""
-    CREATE POLICY reads_guardian_collector_school_staff_select
-      ON public.reads_guardian_collector_authorizations FOR SELECT TO sage_app
-      USING (public.sage_can_access_school(institution_id));
-
     CREATE FUNCTION public.sage_parent_list_collectors(p_school uuid)
     RETURNS TABLE(
       authorization_id uuid,child_auth_user_id uuid,child_name text,
