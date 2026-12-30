@@ -31,7 +31,7 @@ def upgrade() -> None:
       recorded_by uuid NOT NULL,
       source varchar(16) NOT NULL DEFAULT 'manual'
         CHECK (source IN ('manual','id_card','bulk')),
-      family_batch_id uuid,
+      family_batch_id uuid NOT NULL,
       details jsonb NOT NULL DEFAULT '{}'::jsonb
     );
     CREATE INDEX reads_student_attendance_school_time_idx
