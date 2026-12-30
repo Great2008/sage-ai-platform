@@ -1,7 +1,8 @@
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-from uuid import uuid4\nfrom datetime import datetime, timezone
+from uuid import uuid4
+from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -65,7 +66,8 @@ class AttendanceRequestTests(unittest.TestCase):
         from app.api.v1.endpoints.attendance import AttendanceSettingsRequest
         settings = AttendanceSettingsRequest(timezone_name="Africa/Lagos")
         self.assertEqual(settings.timezone_name, "Africa/Lagos")
-\n    def test_qr_verification_rejects_malformed_credentials(self):
+
+    def test_qr_verification_rejects_malformed_credentials(self):
         with patch("app.core.config.get_settings", return_value=SimpleNamespace(SAGE_ID_QR_SECRET="s" * 48)):
             with self.assertRaises(HTTPException) as error:
                 attendance._verify_qr("not-a-valid-token")
