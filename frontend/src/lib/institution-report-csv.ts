@@ -3,7 +3,7 @@ import type { InstitutionLearningReport } from "@/lib/institution-reports";
 function csvCell(value: string | number | null): string {
   let text = value == null ? "" : String(value);
   // Prevent spreadsheet formula execution when a label begins with a formula marker.
-  if (/^[=+@\\-\\t\\r]/.test(text)) text = `'${text}`;
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
 }
 
@@ -24,5 +24,5 @@ export function institutionReportToCsv(report: InstitutionLearningReport): strin
     ["Institution totals", "", "", report.totals.active_students, report.totals.assigned_teachers, report.totals.lesson_activities, report.totals.completed_activities, report.totals.active_learners],
     ["Report note", report.note],
   ];
-  return "\\uFEFF" + rows.map((row) => row.map(csvCell).join(",")).join("\\r\\n");
+  return "\uFEFF" + rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
 }
