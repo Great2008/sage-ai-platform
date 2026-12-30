@@ -62,6 +62,11 @@ class AttendanceRequestTests(unittest.TestCase):
         self.assertEqual(estimate_sms_segments("A" * 161), 2)
         self.assertEqual(estimate_sms_segments("A" * 71 + "😀"), 2)
 
+    def test_sms_segment_estimate_counts_emoji_as_two_utf16_units(self):
+        self.assertEqual(estimate_sms_segments("😀" * 35), 1)
+        self.assertEqual(estimate_sms_segments("😀" * 36), 2)
+        self.assertEqual(estimate_sms_segments("😀" * 68), 3)
+
     def test_school_timezone_is_stored_in_settings_model(self):
         from app.api.v1.endpoints.attendance import AttendanceSettingsRequest
         settings = AttendanceSettingsRequest(timezone_name="Africa/Lagos")
