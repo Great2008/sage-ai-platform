@@ -86,3 +86,13 @@
 - QR credential verification accepts a scanner-provided QR payload. A built-in camera scanning interface and print-ready QR card rendering are separate remaining tasks.
 
 The attendance dashboard and API are in the draft development branch; they are not merged or deployed.
+
+
+## Family-grouped arrival/departure SMS and selected provider
+
+- Attendance events remain one row per child. Every selected student is independently timestamped and attributable to the staff member who recorded the event.
+- SMS notifications are grouped by the exact attendance transaction (family_batch_id), guardian and event type. A guardian receives one notification for the siblings in that transaction whom that guardian is authorised to access. Guardians with different child permissions receive only the names of their own linked children.
+- Separate arrival and departure transactions remain separate messages. The SMS text builder uses singular/plural grammar and combines names into one message; long family lists may use multiple SMS segments, which the provider bills accordingly.
+- Selected provider: **Africa's Talking**, using its Nigeria transactional bind. Its published entry-level rates are NGN 5.80 (MTN), NGN 6.00 (Airtel), NGN 5.50 (Glo) and NGN 5.64 (T2/9mobile). These are below BulkSMSNigeria's published NGN 6.49 plus VAT on the listed networks. Africa's Talking documents DND delivery for solicited transactional messages, subject to approved transactional sender-ID whitelisting. Sender ID setup is free, but the telco approval process takes at least two weeks. Rates and coverage must be reconfirmed before production funding.
+- Provider adapter and environment configuration are added. Required deployment secrets are AFRICASTALKING_USERNAME, AFRICASTALKING_API_KEY, and an approved AFRICASTALKING_SENDER_ID. No credentials have been added and no real SMS has been sent.
+- **Still required before live delivery:** verified parent phone-number collection/synchronisation, consent/opt-out handling, sender-ID approval, wallet funding, a durable outbox worker, provider delivery-receipt webhook and retry/idempotency handling. The current attendance API creates one grouped outbox record per guardian per family transaction; it does not yet dispatch messages.
