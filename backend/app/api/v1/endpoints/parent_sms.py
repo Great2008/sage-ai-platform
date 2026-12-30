@@ -49,14 +49,8 @@ def guardian_actor(db: Session) -> User:
 
 
 def require_active_family(db: Session, guardian_id: UUID, school_id: UUID) -> list[UUID]:
-    children = db.execute(text("""
-      SELECT ga.child_auth_user_id
-      FROM public.reads_guardian_school_access ga
-      JOIN public.users child ON child.auth_user_id=ga.child_auth_user_id
-      WHERE ga.guardian_auth_user_id=:guardian AND ga.institution_id=:school
-        AND ga.status='active' AND child.is_active=true AND child.role='student'
-      ORDER BY child.full_name
-    """), {"guardian": guardian_id, "school": school_id}).scalars().all()
+    children = db.execute(text("SELECT child_auth_user_id FROM public.sage_parent_sms_children(:school)"),
+                          {"school": school_id}).scalars().all()
     if not children:
         raise HTTPException(404, "No active children are linked to this parent at the selected school.")
     return list(children)
@@ -76,18 +70,9 @@ def audit_consent(db: Session, school_id: UUID, guardian_id: UUID, child_ids: li
 @router.get("/parent/sms-schools")
 def get_parent_sms_schools(db: Session = Depends(get_authenticated_db)):
     actor = guardian_actor(db)
-    rows = db.execute(text("""
-      SELECT i.id AS institution_id,i.name,
-             count(DISTINCT ga.child_auth_user_id) AS child_count
-      FROM public.reads_guardian_school_access ga
-      JOIN public.institutions i ON i.id=ga.institution_id
-      JOIN public.users child ON child.auth_user_id=ga.child_auth_user_id
-      WHERE ga.guardian_auth_user_id=:guardian AND ga.status='active'
-        AND child.is_active=true AND child.role='student'
-      GROUP BY i.id,i.name ORDER BY i.name
-    """), {"guardian": actor.auth_user_id}).mappings().all()
+    rows = db.execute(text("SELECT * FROM public.sage_parent_sms_schools()")).mappings().all()
     return {"schools": [{"institution_id": str(row["institution_id"]),
-                         "name": row["name"], "child_count": row["child_count"]} for row in rows]}
+                         "name": row["school_name"], "child_count": row["child_count"]} for row in rows]}
 
 
 @router.get("/parent/sms-preferences")
@@ -95,13 +80,13 @@ def get_parent_sms_preferences(institution_id: UUID, db: Session = Depends(get_a
     actor = guardian_actor(db)
     children = require_active_family(db, actor.auth_user_id, institution_id)
     rows = db.execute(text("""
-      SELECT c.child_auth_user_id,u.full_name,c.phone_number,c.event_type,
+      SELECT c.child_auth_user_id,ch.child_name AS full_name,c.phone_number,c.event_type,
              c.consented_at,c.withdrawn_at,
              (c.withdrawn_at IS NULL) AS enabled
       FROM public.reads_parent_sms_consents c
-      JOIN public.users u ON u.auth_user_id=c.child_auth_user_id
+      JOIN public.sage_parent_sms_children(:school) ch ON ch.child_auth_user_id=c.child_auth_user_id
       WHERE c.guardian_auth_user_id=:guardian AND c.institution_id=:school
-      ORDER BY u.full_name,c.event_type
+      ORDER BY ch.child_name,c.event_type
     """), {"guardian": actor.auth_user_id, "school": institution_id}).mappings().all()
     return {"children": [str(child) for child in children], "preferences": [dict(row) for row in rows]}
 
