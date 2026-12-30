@@ -87,9 +87,9 @@ def upgrade() -> None:
       ON public.reads_attendance_sms_outbox FOR INSERT TO sage_app
       WITH CHECK (public.sage_can_access_school(institution_id)
         AND EXISTS (SELECT 1 FROM public.reads_guardian_school_access ga
-          WHERE ga.guardian_auth_user_id=guardian_auth_user_id
-            AND ga.child_auth_user_id=student_auth_user_id
-            AND ga.institution_id=institution_id AND ga.status='active'));
+          WHERE ga.guardian_auth_user_id=reads_attendance_sms_outbox.guardian_auth_user_id
+            AND ga.child_auth_user_id=reads_attendance_sms_outbox.student_auth_user_id
+            AND ga.institution_id=reads_attendance_sms_outbox.institution_id AND ga.status='active'));
     """)
     
 
