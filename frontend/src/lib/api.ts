@@ -523,6 +523,18 @@ export function getSageLessonLibrary(filters?: { subject?: string; topic?: strin
   );
 }
 
+export type AssignedSageLesson = SageLesson & {
+  assignment: {
+    id: string;
+    due_at: string | null;
+    assigned_at: string | null;
+  };
+};
+
+export function getMyAssignedSageLessons() {
+  return sageApiFetch<{ lessons: AssignedSageLesson[] }>("/api/v1/lessons/assigned/me");
+}
+
 export function getPublishedSageLesson(lessonId: string) {
   return sageApiFetch<{ lesson: SageLesson }>(
     `/api/v1/lessons/library/${encodeURIComponent(lessonId)}`,
