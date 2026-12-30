@@ -2,7 +2,7 @@ from datetime import datetime, time, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -40,6 +40,14 @@ class TimetableSlotCreate(BaseModel):
     ends_at: time
     room: str | None = Field(default=None, max_length=100)
     lesson_topic: str | None = Field(default=None, max_length=250)
+
+    @model_validator(mode="after")
+    def valid_period(self):
+        if self.starts_at.tzinfo is not None or self.ends_at.tzinfo is not None:
+            raise ValueError("Timetable periods must use local school wall-clock times.")
+        if self.ends_at <= self.starts_at:
+            raise ValueError("The lesson end time must be after its start time.")
+        return self
 
     @field_validator("room", "lesson_topic")
     @classmethod
