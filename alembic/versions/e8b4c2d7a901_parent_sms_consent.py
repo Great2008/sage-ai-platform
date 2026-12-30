@@ -65,8 +65,6 @@ def upgrade() -> None:
     ALTER TABLE public.reads_parent_sms_consents ENABLE ROW LEVEL SECURITY;
     ALTER TABLE public.reads_parent_sms_consent_events ENABLE ROW LEVEL SECURITY;
 
-    CREATE POLICY reads_parent_sms_verification_school_staff_select ON public.reads_parent_sms_verifications
-      FOR SELECT TO sage_app USING (public.sage_can_access_school(institution_id));
     CREATE POLICY reads_parent_sms_consent_school_staff_select ON public.reads_parent_sms_consents
       FOR SELECT TO sage_app USING (public.sage_can_access_school(institution_id));
 
