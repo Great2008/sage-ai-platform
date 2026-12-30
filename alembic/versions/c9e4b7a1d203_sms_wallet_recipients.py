@@ -125,6 +125,10 @@ def upgrade() -> None:
       USING (institution_id IN (SELECT institution_id FROM public.users
         WHERE auth_user_id::text=current_setting('sage.auth_user_id',true)
           AND is_active=true AND role='institution_admin'));
+    CREATE POLICY reads_sms_wallet_staff_select ON public.reads_school_sms_wallets
+      FOR SELECT TO sage_app USING (public.sage_can_access_school(institution_id));
+    CREATE POLICY reads_sms_recipients_staff_select ON public.reads_school_sms_recipients
+      FOR SELECT TO sage_app USING (public.sage_can_access_school(institution_id));
     CREATE POLICY reads_sms_wallet_ledger_school_admin ON public.reads_school_sms_wallet_ledger
       FOR SELECT TO sage_app
       USING (institution_id IN (SELECT institution_id FROM public.users
