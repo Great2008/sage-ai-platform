@@ -11,6 +11,7 @@ from app.models.institution_academics import (
     ClassLessonAssignment, InstitutionClass, StudentEnrolment, TeachingAssignment,
 )
 from app.models.lesson import Lesson, LessonVersion, LessonProgress
+from app.models.notification import UserNotification
 from app.models.student import StudentProfile
 
 router = APIRouter()
@@ -194,6 +195,31 @@ def assign_class_lesson(class_id: UUID, request: AssignLessonRequest, db: Sessio
             due_at=due_at,
         )
         db.add(item)
+    # Persist one in-app notification for every currently enrolled learner.
+    # The unique source key makes retries safe and keeps notifications private
+    # to the learner's own SAGE account.
+    db.flush()
+    db.refresh(item)
+    enrolments = db.query(StudentEnrolment.student_user_id).join(
+        User, User.id == StudentEnrolment.student_user_id
+    ).filter(
+        StudentEnrolment.class_id == class_id,
+        StudentEnrolment.institution_id == actor.institution_id,
+        StudentEnrolment.status == "active",
+        User.is_active.is_(True),
+        User.role == "student",
+    ).all()
+    assigned_marker = item.assigned_at.isoformat() if item.assigned_at else str(item.id)
+    due_text = f" It is due {due_at.astimezone(timezone.utc).strftime('%d %b %Y at %H:%M UTC')}." if due_at else ""
+    for (student_user_id,) in enrolments:
+        db.add(UserNotification(
+            user_id=student_user_id,
+            notification_type="lesson_assigned",
+            title="New lesson assigned",
+            message=f"{lesson.title} has been assigned to your class.{due_text}",
+            action_url=f"/learning/lessons/{lesson.id}",
+            source_key=f"class-lesson:{item.id}:assigned:{assigned_marker}",
+        ))
     db.commit()
     db.refresh(item)
     return {"assignment": _assignment_json(item, lesson, version)}
