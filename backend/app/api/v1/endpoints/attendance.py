@@ -311,7 +311,7 @@ def save_sms_recipient(body: SmsRecipientRequest, db: Session = Depends(get_auth
          phone_number,enabled,consent_confirmed,updated_by)
       VALUES(:school,:child,:guardian,:event,:phone,:enabled,true,:actor)
       ON CONFLICT(institution_id,child_auth_user_id,guardian_auth_user_id,event_type)
-      DO UPDATE SET enabled=EXCLUDED.enabled,consent_confirmed=true,
+      DO UPDATE SET phone_number=EXCLUDED.phone_number,enabled=EXCLUDED.enabled,consent_confirmed=true,
         updated_by=EXCLUDED.updated_by,updated_at=now()
     """), {"school": actor.institution_id, "child": body.child_auth_user_id,
            "guardian": body.guardian_auth_user_id, "event": body.event_type,
