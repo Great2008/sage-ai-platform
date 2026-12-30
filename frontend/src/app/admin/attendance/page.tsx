@@ -14,6 +14,7 @@ export default function AttendancePage(){
   const [family,setFamily]=useState<Student[]>([]);
   const [selected,setSelected]=useState<string[]>([]);
   const [eventType,setEventType]=useState<"arrived"|"departed">("arrived");
+  const [source,setSource]=useState<"manual"|"id_card">("manual");
   const [qrToken,setQrToken]=useState("");
   const [settings,setSettings]=useState<Settings>({sms_on_arrival:false,sms_on_departure:false});
   const [busy,setBusy]=useState(false);
@@ -57,7 +58,7 @@ export default function AttendancePage(){
         method:"POST",body:JSON.stringify({qr_token:qrToken.trim(),event_type:eventType}),
       });
       const members=result.family_students.length?result.family_students:[{...result.student,email:"",reads_user_id:null,last_event_at:null,last_event_type:null}];
-      setFamily(members);setSelected([result.student.auth_user_id]);
+      setFamily(members);setSelected([result.student.auth_user_id]);setSource("id_card");
       setNotice(result.family_selection_required?"Family detected. Select each additional child who is also "+(eventType==="arrived"?"arriving":"leaving")+".":"Student card verified. Confirm the attendance event below.");
       setQrToken("");
     }catch(e){setError(e instanceof Error?e.message:"Could not verify student card.");}
@@ -78,7 +79,7 @@ export default function AttendancePage(){
     setBusy(true);setError("");setNotice("");setSmsStatus("");
     try{
       const result=await sageApiFetch<{recorded:{event_id:string;student_auth_user_id:string}[];skipped_duplicates:number;sms_enabled:boolean;sms_status:string}>("/api/v1/attendance/events",{
-        method:"POST",body:JSON.stringify({student_auth_user_ids:selected,event_type:eventType,source:"manual"}),
+        method:"POST",body:JSON.stringify({student_auth_user_ids:selected,event_type:eventType,source}),
       });
       setNotice(result.recorded.length+" student attendance event(s) recorded."+(result.skipped_duplicates?" "+result.skipped_duplicates+" duplicate event(s) skipped.":""));
       setSmsStatus(result.sms_enabled?"SMS is enabled. Notification records were created, but delivery awaits parent mobile contact details and an SMS gateway connection.":"Parent SMS is switched off for this event by the school.");
