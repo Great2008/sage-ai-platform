@@ -119,20 +119,20 @@ export default function ClassLessonsPage() {
                 <thead><tr>{["Student", "Assigned", "Started", "Completed", "Last activity"].map((label) => <th key={label} style={th}>{label}</th>)}</tr></thead>
                 <tbody>{activity.students.map((student) => <Fragment key={student.student_id}>
                   <tr key={student.student_id}>
-                    <td style={td}><button type="button" aria-expanded={expandedStudentId === student.student_id} onClick={() => setExpandedStudentId((current) => current === student.student_id ? null : student.student_id)} style={studentButton}>{expandedStudentId === student.student_id ? "Hide" : "View"} · <b>{student.student_name}</b></button></td>
+                    <td style={td}><button type="button" aria-expanded={expandedStudentId === student.student_id} aria-controls={`student-lessons-${student.student_id}`} onClick={() => setExpandedStudentId((current) => current === student.student_id ? null : student.student_id)} style={studentButton}>{expandedStudentId === student.student_id ? "Hide" : "View"} · <b>{student.student_name}</b></button></td>
                     <td style={td}>{student.assigned_lessons}</td>
                     <td style={td}>{student.started_lessons}</td>
                     <td style={td}>{student.completed_lessons}</td>
                     <td style={td}>{student.last_activity_at ? new Date(student.last_activity_at).toLocaleString() : "—"}</td>
                   </tr>
-                  {expandedStudentId === student.student_id && <tr key={student.student_id + "-lessons"}><td colSpan={5} style={{ ...td, background: "#faf8fc" }}>
+                  <tr id={`student-lessons-${student.student_id}`} hidden={expandedStudentId !== student.student_id}><td colSpan={5} style={{ ...td, background: "#faf8fc" }}>
                     <strong style={{ color: "#30243b" }}>Assigned lesson progress</strong>
                     {student.lessons.length ? <div style={{ display: "grid", gap: 8, marginTop: 10 }}>{student.lessons.map((lesson) => <div key={lesson.assignment_id} style={studentLessonRow}>
                       <span style={{ color: "#342a3d", fontWeight: 600 }}>{lesson.title}</span>
                       <span style={{ color: lesson.status === "completed" ? "#176b40" : lesson.status === "in_progress" ? "#805b19" : "#6b6472", fontWeight: 700, fontSize: 12 }}>{lesson.status === "not_started" ? "Not started" : lesson.status === "in_progress" ? "In progress" : "Completed"}</span>
                       <small style={{ color: "#6b6472" }}>{lesson.last_activity_at ? new Date(lesson.last_activity_at).toLocaleString() : "No activity yet"}</small>
                     </div>)}</div> : <p style={muted}>No lessons are currently assigned.</p>}
-                  </td></tr>}
+                  </td></tr>
                 </Fragment>)}
                 {activity.students.length === 0 && <tr><td colSpan={5} style={td}>No active students are enrolled in this class.</td></tr>}</tbody>
               </table>
