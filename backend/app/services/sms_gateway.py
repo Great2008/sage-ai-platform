@@ -35,7 +35,7 @@ def build_attendance_message(
         family = f"{names[0]} and {names[1]}"
     else:
         family = ", ".join(names[:-1]) + f" and {names[-1]}"
-    action = ("arrived at" if len(names) == 1 else "arrived at") if event_type == "arrived" else ("left" if len(names) == 1 else "left")
+    action = ("has arrived at" if len(names) == 1 else "have arrived at") if event_type == "arrived" else ("has been signed out of" if len(names) == 1 else "have been signed out of")
     lines = [f"READS: {family} {action} {school_name}."]
     if attendance_times:
         zone = ZoneInfo(timezone_name)
