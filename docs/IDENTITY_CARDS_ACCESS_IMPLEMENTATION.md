@@ -148,3 +148,14 @@ The initial identity, ID-card, safeguarding and attendance foundation was merged
 - The full name, card category, school name and secure QR credential remain mandatory; schools cannot add sensitive personal fields such as addresses, phone numbers or dates of birth.
 - Branding is tenant-scoped. School administrators can edit their own school's branding; card owners can read only the branding attached to their active school card or guardian-school relationship.
 - The parent family card remains a global READS identity card and uses the standard READS appearance rather than belonging to one school.
+
+
+## Parent-managed child collector authorisations (PR #37)
+
+- Parents can request a temporary collector credential for one selected child at one linked school, using the collector's READS User ID.
+- The parent chooses an expiry (maximum 30 days) and a limited number of handovers (1–20). Every request remains pending until the school approves it.
+- The raw collector credential is displayed once. The parent can revoke a pending or active authorisation; lost credentials must be revoked and reissued.
+- School staff verify the collector credential together with the child's READS User ID, then separately confirm the handover. Verification alone never releases a child.
+- Each completed handover consumes one authorised use. Exhausted, expired, rejected or revoked credentials cannot be reused.
+- Revoking the underlying guardian-child school link automatically revokes its pending and active collector authorisations.
+- Parents can list only their own collector authorisations through a narrow security-definer function; credential hashes are never exposed to the parent API.
