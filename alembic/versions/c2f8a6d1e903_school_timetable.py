@@ -189,6 +189,9 @@ def upgrade() -> None:
     END
     $sage$;
 
+    REVOKE ALL ON FUNCTION public.sage_validate_timetable_slot() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_validate_timetable_slot() TO sage_app;
+
     CREATE TRIGGER timetable_slots_validate
       BEFORE INSERT OR UPDATE ON public.timetable_slots
       FOR EACH ROW EXECUTE FUNCTION public.sage_validate_timetable_slot();
