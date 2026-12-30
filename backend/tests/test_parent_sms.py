@@ -5,7 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.api.v1.endpoints.parent_sms import (
-    PhoneVerificationRequest, PhoneVerificationConfirm, ParentSmsPreferences
+    PhoneVerificationRequest, PhoneVerificationConfirm, ParentSmsPreferences,
+    ParentCollectorRequest
 )
 
 
@@ -32,6 +33,22 @@ class ParentSmsConsentRequestTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertNotEqual(first, other)
         self.assertEqual(len(first), 64)
+
+    def test_parent_collector_request_limits_uses_and_requires_reads_id(self):
+        request = ParentCollectorRequest(
+            institution_id=uuid4(), child_auth_user_id=uuid4(),
+            collector_reads_user_id="RDS-0123456789",
+            valid_until=__import__("datetime").datetime(2027, 1, 1, tzinfo=__import__("datetime").timezone.utc),
+            max_uses=5,
+        )
+        self.assertEqual(request.max_uses, 5)
+        with self.assertRaises(ValidationError):
+            ParentCollectorRequest(
+                institution_id=uuid4(), child_auth_user_id=uuid4(),
+                collector_reads_user_id="not-a-reads-id",
+                valid_until=__import__("datetime").datetime(2027, 1, 1, tzinfo=__import__("datetime").timezone.utc),
+                max_uses=21,
+            )
 
     def test_withdrawal_requires_explicit_event_selection(self):
         request = ParentSmsPreferences(institution_id=uuid4(), arrival=True, departure=False)
