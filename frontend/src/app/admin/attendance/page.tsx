@@ -6,6 +6,8 @@ import { getAuthenticatedProfile, sageApiFetch } from "@/lib/api";
 
 type Student={auth_user_id:string;full_name:string;email:string;reads_user_id:string|null;last_event_at:string|null;last_event_type:"arrived"|"departed"|null;has_active_card?:boolean};
 type Settings={sms_on_arrival:boolean;sms_on_departure:boolean};
+type SmsRecipient={child_auth_user_id:string;child_name:string;guardian_auth_user_id:string;guardian_name:string;event_type:"arrived"|"departed";phone_number:string|null;enabled:boolean;consent_confirmed:boolean};
+type Wallet={balance_units:number;unit_price_ngn:number;recent_transactions:{entry_type:string;units:number;description:string;created_at:string}[]};
 
 export default function AttendancePage(){
   const [role,setRole]=useState<string|null>(null);
@@ -21,6 +23,8 @@ export default function AttendancePage(){
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [smsStatus,setSmsStatus]=useState("");
+  const [smsRecipients,setSmsRecipients]=useState<SmsRecipient[]>([]);
+  const [wallet,setWallet]=useState<Wallet>({balance_units:0,unit_price_ngn:8,recent_transactions:[]});
 
   const load=useCallback(async()=>{
     setError("");
@@ -34,6 +38,13 @@ export default function AttendancePage(){
           : Promise.resolve({sms_on_arrival:false,sms_on_departure:false}),
       ]);
       setStudents(roster.students);setSettings(config);
+      if(profile.role==="institution_admin"){
+        const [recipientData,walletData]=await Promise.all([
+          sageApiFetch<{recipients:SmsRecipient[]}>("/api/v1/attendance/sms-recipients"),
+          sageApiFetch<Wallet>("/api/v1/attendance/sms-wallet"),
+        ]);
+        setSmsRecipients(recipientData.recipients);setWallet(walletData);
+      }
     }catch(e){setError(e instanceof Error?e.message:"Could not load attendance.");}
   },[]);
   useEffect(()=>{void load();},[load]);
@@ -72,6 +83,21 @@ export default function AttendancePage(){
       setNotice(result.family_selection_required?"Family detected. Select each additional child who is also "+(eventType==="arrived"?"arriving":"leaving")+".":"Student card verified. Confirm the attendance event below.");
       setQrToken("");
     }catch(e){setError(e instanceof Error?e.message:"Could not verify student card.");}
+    finally{setBusy(false);}
+  }
+
+  async function saveRecipient(item:SmsRecipient,patch:Partial<SmsRecipient>){
+    const next={...item,...patch};
+    setBusy(true);setError("");setNotice("");
+    try{
+      await sageApiFetch("/api/v1/attendance/sms-recipients",{method:"PUT",body:JSON.stringify({
+        child_auth_user_id:next.child_auth_user_id,guardian_auth_user_id:next.guardian_auth_user_id,
+        event_type:next.event_type,phone_number:next.phone_number||"",enabled:next.enabled,
+        consent_confirmed:next.consent_confirmed,
+      })});
+      setSmsRecipients(current=>current.map(row=>row.child_auth_user_id===item.child_auth_user_id&&row.guardian_auth_user_id===item.guardian_auth_user_id&&row.event_type===item.event_type?next:row));
+      setNotice("Parent SMS recipient settings saved.");
+    }catch(e){setError(e instanceof Error?e.message:"Could not save SMS recipient.");}
     finally{setBusy(false);}
   }
 
@@ -116,6 +142,26 @@ export default function AttendancePage(){
           <label><input type="checkbox" checked={settings.sms_on_arrival} disabled={busy} onChange={e=>void saveSettings({...settings,sms_on_arrival:e.target.checked})}/> Send SMS when a child arrives</label>
           <label><input type="checkbox" checked={settings.sms_on_departure} disabled={busy} onChange={e=>void saveSettings({...settings,sms_on_departure:e.target.checked})}/> Send SMS when a child leaves</label>
         </div>
+      </section>}
+
+      {role==="institution_admin"&&<section style={panel}>
+        <h2 style={heading}>SMS wallet</h2>
+        <p style={muted}>Each SMS segment costs ₦8. Your available balance is shown below. Delivery must stop when the balance is exhausted.</p>
+        <p style={{fontSize:26,fontWeight:800,color:"#30243b",margin:"8px 0"}}>{wallet.balance_units.toLocaleString()} <span style={{fontSize:13,fontWeight:500}}>SMS units</span></p>
+        <p style={muted}>Unit price: ₦{wallet.unit_price_ngn}. SMS purchases will be available through the READS wallet checkout.</p>
+        {wallet.balance_units===0&&<p role="alert" style={failure}>Your SMS units are exhausted. Purchase more units before outgoing SMS can be sent.</p>}
+      </section>}
+
+      {role==="institution_admin"&&<section style={panel}>
+        <h2 style={heading}>Choose parent SMS recipients</h2>
+        <p style={muted}>Select the parent or guardian who should receive each child's arrival and departure messages. Enter the parent's Nigerian mobile number and confirm that they have agreed to receive these school notifications.</p>
+        {smsRecipients.length?smsRecipients.map(item=><div key={item.child_auth_user_id+item.guardian_auth_user_id+item.event_type} style={{borderTop:"1px solid #eee9f2",padding:"12px 0",display:"grid",gap:8}}>
+          <strong style={{color:"#30243b"}}>{item.child_name} - {item.guardian_name}</strong>
+          <span style={muted}>{item.event_type==="arrived"?"Arrival notification":"Departure notification"}</span>
+          <input style={input} aria-label={"Mobile number for "+item.guardian_name} placeholder="+2348012345678" defaultValue={item.phone_number||""} onBlur={e=>{if(e.target.value.trim())void saveRecipient(item,{phone_number:e.target.value.trim()});}}/>
+          <label style={checks}><input type="checkbox" checked={item.enabled} disabled={busy} onChange={e=>void saveRecipient(item,{enabled:e.target.checked})}/> Send this notification</label>
+          <label style={checks}><input type="checkbox" checked={item.consent_confirmed} disabled={busy} onChange={e=>void saveRecipient(item,{consent_confirmed:e.target.checked})}/> Parent consent confirmed</label>
+        </div>):<p style={muted}>No active parent-school links were found for this school.</p>}
       </section>}
 
       <section style={panel}>
