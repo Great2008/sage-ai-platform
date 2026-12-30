@@ -214,11 +214,17 @@ def identity_set_pin(body: PinRequest, db: Session = Depends(get_authenticated_d
 def digital_cards(db: Session = Depends(get_authenticated_db)):
     auth_id = UUID(str(db.info["sage_claims"]["sub"]))
     rows = db.execute(text("""SELECT c.id,c.institution_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,
-        school.name AS institution_name,owner.full_name,identity.reads_user_id
+        school.name AS institution_name,owner.full_name,identity.reads_user_id,
+        branding.logo_url,COALESCE(branding.primary_color,'#593D72') AS primary_color,
+        COALESCE(branding.accent_color,'#B8A5C9') AS accent_color,
+        COALESCE(branding.show_reads_user_id,true) AS show_reads_user_id,
+        COALESCE(branding.show_card_number,true) AS show_card_number,
+        COALESCE(branding.show_expiry,true) AS show_expiry
       FROM public.reads_id_cards c
       JOIN public.users owner ON owner.auth_user_id=c.auth_user_id
       LEFT JOIN public.institutions school ON school.id=c.institution_id
       LEFT JOIN public.reads_identity_credentials identity ON identity.auth_user_id=c.auth_user_id
+      LEFT JOIN public.reads_school_card_branding branding ON branding.institution_id=c.institution_id
       WHERE c.auth_user_id=:uid AND c.status='active'
         AND (c.expires_at IS NULL OR c.expires_at>now()) ORDER BY c.issued_at DESC"""),
       {"uid":auth_id}).mappings().all()
@@ -261,11 +267,17 @@ def issue_card(body: IssueCardRequest, db: Session = Depends(get_authenticated_d
 def school_cards(db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
     rows=db.execute(text("""SELECT c.id,c.auth_user_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,
-        identity.reads_user_id,owner.full_name,school.name AS institution_name
+        identity.reads_user_id,owner.full_name,school.name AS institution_name,
+        branding.logo_url,COALESCE(branding.primary_color,'#593D72') AS primary_color,
+        COALESCE(branding.accent_color,'#B8A5C9') AS accent_color,
+        COALESCE(branding.show_reads_user_id,true) AS show_reads_user_id,
+        COALESCE(branding.show_card_number,true) AS show_card_number,
+        COALESCE(branding.show_expiry,true) AS show_expiry
       FROM public.reads_id_cards c
       JOIN public.users owner ON owner.auth_user_id=c.auth_user_id
       JOIN public.institutions school ON school.id=c.institution_id
       LEFT JOIN public.reads_identity_credentials identity ON identity.auth_user_id=c.auth_user_id
+      LEFT JOIN public.reads_school_card_branding branding ON branding.institution_id=c.institution_id
       WHERE c.institution_id=:school ORDER BY c.issued_at DESC"""),
       {"school":admin.institution_id}).mappings().all()
     return {"cards":[{**dict(row),"id":str(row["id"]),"auth_user_id":str(row["auth_user_id"])} for row in rows]}
