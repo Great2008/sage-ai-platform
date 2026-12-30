@@ -19,7 +19,8 @@ export default function ParentCollectorsPage(){
   const [collectors,setCollectors]=useState<Collector[]>([]);
   const [childId,setChildId]=useState("");
   const [collectorReadsId,setCollectorReadsId]=useState("");
-  const [validUntil,setValidUntil]=useState(()=>localDateTime(new Date(Date.now()+24*60*60*1000)));
+  const [validUntil,setValidUntil]=useState("");
+  const [dateBounds,setDateBounds]=useState<{min:string;max:string}|null>(null);
   const [maxUses,setMaxUses]=useState("1");
   const [newCredential,setNewCredential]=useState("");
   const [busy,setBusy]=useState(false);
@@ -43,6 +44,11 @@ export default function ParentCollectorsPage(){
       setChildren(childResult.children);setCollectors(collectorResult.authorisations);
       setChildId(current=>childResult.children.some(c=>c.auth_user_id===current)?current:(childResult.children[0]?.auth_user_id||""));
     }catch(e){setError(e instanceof Error?e.message:"Could not load collector authorisations.");}
+  },[]);
+  useEffect(()=>{
+    const now=new Date();
+    setDateBounds({min:localDateTime(now),max:localDateTime(new Date(now.getTime()+30*24*60*60*1000))});
+    setValidUntil(localDateTime(new Date(now.getTime()+24*60*60*1000)));
   },[]);
   useEffect(()=>{void loadSchools();},[loadSchools]);
   useEffect(()=>{void loadSchoolData(schoolId);},[schoolId,loadSchoolData]);
@@ -101,7 +107,7 @@ export default function ParentCollectorsPage(){
         <label style={field}>Child<select style={input} value={childId} onChange={e=>setChildId(e.target.value)}>{children.map(child=><option key={child.auth_user_id} value={child.auth_user_id}>{child.full_name}</option>)}</select></label>
         <label style={field}>Collector's READS User ID<input style={input} value={collectorReadsId} onChange={e=>setCollectorReadsId(e.target.value.toUpperCase())} placeholder="RDS-XXXXXXXXXX" autoCapitalize="characters"/></label>
         <div style={fields}>
-          <label style={field}>Valid until<input type="datetime-local" style={input} value={validUntil} min={localDateTime(new Date())} max={localDateTime(new Date(Date.now()+30*24*60*60*1000))} onChange={e=>setValidUntil(e.target.value)}/></label>
+          <label style={field}>Valid until<input type="datetime-local" style={input} value={validUntil} min={dateBounds?.min} max={dateBounds?.max} onChange={e=>setValidUntil(e.target.value)}/></label>
           <label style={field}>Maximum handovers<select style={input} value={maxUses} onChange={e=>setMaxUses(e.target.value)}>{[1,2,3,5,10,20].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
         </div>
         <button type="button" disabled={busy||!schoolId||!childId||!collectorReadsId.trim()} onClick={()=>void requestCollector()} style={primary}>{busy?"Submitting…":"Request school approval"}</button>
