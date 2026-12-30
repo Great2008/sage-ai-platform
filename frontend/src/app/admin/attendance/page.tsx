@@ -5,7 +5,7 @@ import AppShell from "@/components/layout/AppShell";
 import { getAuthenticatedProfile, sageApiFetch } from "@/lib/api";
 
 type Student={auth_user_id:string;full_name:string;email:string;reads_user_id:string|null;last_event_at:string|null;last_event_type:"arrived"|"departed"|null;has_active_card?:boolean};
-type Settings={sms_on_arrival:boolean;sms_on_departure:boolean};
+type Settings={sms_on_arrival:boolean;sms_on_departure:boolean;timezone_name:string};
 type SmsRecipient={child_auth_user_id:string;child_name:string;guardian_auth_user_id:string;guardian_name:string;event_type:"arrived"|"departed";phone_number:string|null;enabled:boolean;consent_confirmed:boolean};
 type Wallet={balance_units:number;unit_price_ngn:number;recent_transactions:{entry_type:string;units:number;description:string;created_at:string}[]};
 
@@ -18,7 +18,7 @@ export default function AttendancePage(){
   const [eventType,setEventType]=useState<"arrived"|"departed">("arrived");
   const [source,setSource]=useState<"manual"|"id_card">("manual");
   const [qrToken,setQrToken]=useState("");
-  const [settings,setSettings]=useState<Settings>({sms_on_arrival:false,sms_on_departure:false});
+  const [settings,setSettings]=useState<Settings>({sms_on_arrival:false,sms_on_departure:false,timezone_name:"Africa/Lagos"});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -36,7 +36,7 @@ export default function AttendancePage(){
         sageApiFetch<{students:Student[]}>("/api/v1/attendance/students"),
         profile.role==="institution_admin"
           ? sageApiFetch<Settings>("/api/v1/attendance/settings")
-          : Promise.resolve({sms_on_arrival:false,sms_on_departure:false}),
+          : Promise.resolve({sms_on_arrival:false,sms_on_departure:false,timezone_name:"Africa/Lagos"}),
       ]);
       setStudents(roster.students);setSettings(config);
       if(profile.role==="institution_admin"){
@@ -159,6 +159,7 @@ export default function AttendancePage(){
         <div style={checks}>
           <label><input type="checkbox" checked={settings.sms_on_arrival} disabled={busy} onChange={e=>void saveSettings({...settings,sms_on_arrival:e.target.checked})}/> Send SMS when a child arrives</label>
           <label><input type="checkbox" checked={settings.sms_on_departure} disabled={busy} onChange={e=>void saveSettings({...settings,sms_on_departure:e.target.checked})}/> Send SMS when a child leaves</label>
+          <label style={{...field,minWidth:220}}>School timezone<input style={input} value={settings.timezone_name} disabled={busy} onChange={e=>setSettings(current=>({...current,timezone_name:e.target.value}))} onBlur={()=>void saveSettings(settings)}/></label>
         </div>
       </section>}
 
