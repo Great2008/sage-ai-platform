@@ -1,9 +1,7 @@
-"""Transactional SMS adapter for READS notifications.
-
-Africa's Talking is the selected Nigerian gateway. Credentials are supplied only
-through deployment environment variables; they are never stored in the database.
-"""
+"""Transactional SMS adapter and attendance message composition for READS."""
 from dataclasses import dataclass
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -18,7 +16,14 @@ class SmsResult:
     detail: str | None = None
 
 
-def build_attendance_message(school_name: str, child_names: list[str], event_type: str) -> str:
+def build_attendance_message(
+    school_name: str,
+    child_names: list[str],
+    event_type: str,
+    attendance_times: dict[str, datetime | str] | None = None,
+    timezone_name: str = "Africa/Lagos",
+) -> str:
+    """Compose one family SMS with an individual local timestamp per child."""
     if event_type not in {"arrived", "departed"}:
         raise ValueError("Unsupported attendance event type.")
     names = [name.strip() for name in child_names if name and name.strip()]
@@ -30,38 +35,52 @@ def build_attendance_message(school_name: str, child_names: list[str], event_typ
         family = f"{names[0]} and {names[1]}"
     else:
         family = ", ".join(names[:-1]) + f" and {names[-1]}"
-    if event_type == "arrived":
-        action = "has arrived at" if len(names) == 1 else "have arrived at"
-    else:
-        action = "has been signed out of" if len(names) == 1 else "have been signed out of"
-    return f"READS: {family} {action} {school_name}."
+    action = ("arrived at" if len(names) == 1 else "arrived at") if event_type == "arrived" else ("left" if len(names) == 1 else "left")
+    lines = [f"READS: {family} {action} {school_name}."]
+    if attendance_times:
+        zone = ZoneInfo(timezone_name)
+        for name in names:
+            value = attendance_times.get(name)
+            if value is None:
+                continue
+            stamp = value if isinstance(value, datetime) else datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=ZoneInfo("UTC"))
+            lines.append(f"{name} - {stamp.astimezone(zone).strftime('%I:%M %p').lstrip('0')}")
+    return "\n".join(lines)
+
+
+def estimate_sms_segments(message: str) -> int:
+    """Conservative GSM-7 estimate; Unicode messages use UCS-2 segment limits."""
+    gsm_basic = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà"
+    gsm_extended = "^{}\\[~]|€"
+    if all(char in gsm_basic or char in gsm_extended for char in message):
+        units = sum(2 if char in gsm_extended else 1 for char in message)
+        return max(1, (units + 152) // 153) if units > 160 else 1
+    length = len(message)
+    return max(1, (length + 66) // 67) if length > 70 else 1
 
 
 def send_transactional_sms(phone_number: str, message: str) -> SmsResult:
     settings = get_settings()
     if settings.SMS_PROVIDER != "africas_talking":
         raise RuntimeError("The configured SMS provider is not supported.")
-
-    username = settings.AFRICASTALKING_USERNAME
-    api_key = settings.AFRICASTALKING_API_KEY
-    sender_id = settings.AFRICASTALKING_SENDER_ID
+    username, api_key, sender_id = (
+        settings.AFRICASTALKING_USERNAME,
+        settings.AFRICASTALKING_API_KEY,
+        settings.AFRICASTALKING_SENDER_ID,
+    )
     if not username or not api_key or not sender_id:
         raise RuntimeError("Africa's Talking SMS credentials and approved sender ID are not configured.")
     if not phone_number.startswith("+234") or len(phone_number) < 14 or len(phone_number) > 15:
         raise ValueError("Parent phone number must be a valid Nigerian E.164 number.")
     if not message.strip():
         raise ValueError("SMS message cannot be empty.")
-
     response = httpx.post(
         settings.AFRICASTALKING_BASE_URL,
         headers={"apiKey": api_key, "Accept": "application/json"},
-        data={
-            "username": username,
-            "to": phone_number,
-            "message": message,
-            "from": sender_id,
-            "enqueue": "1",
-        },
+        data={"username": username, "to": phone_number, "message": message,
+              "from": sender_id, "enqueue": "1"},
         timeout=15.0,
     )
     response.raise_for_status()
@@ -72,9 +91,6 @@ def send_transactional_sms(phone_number: str, message: str) -> SmsResult:
     recipient = recipients[0]
     code = str(recipient.get("statusCode", ""))
     accepted = code == "101"
-    return SmsResult(
-        accepted=accepted,
-        provider_message_id=recipient.get("messageId"),
-        status="queued" if accepted else "failed",
-        detail=None if accepted else str(recipient.get("status") or "Provider rejected message."),
-    )
+    return SmsResult(accepted, recipient.get("messageId"),
+                     "queued" if accepted else "failed",
+                     None if accepted else str(recipient.get("status") or "Provider rejected message."))
