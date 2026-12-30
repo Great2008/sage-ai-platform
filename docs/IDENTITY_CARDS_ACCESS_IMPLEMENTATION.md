@@ -85,7 +85,7 @@
 - The outbox currently records notifications as awaiting contact. SAGE does not yet have a verified parent mobile-number sync path or a configured SMS gateway/dispatcher. Therefore, switching SMS on currently records the notification intent but does not deliver a text message. Provider integration, delivery retries, opt-out/consent handling and delivery receipts must be completed and tested before this feature is represented as live.
 - QR credential verification accepts a scanner-provided QR payload. A built-in camera scanning interface and print-ready QR card rendering are separate remaining tasks.
 
-The attendance dashboard and API are in the draft development branch; they are not merged or deployed.
+The initial identity, ID-card, safeguarding and attendance foundation was merged to `main` in PR #29 (merge commit `9b071ebf18ea209916368e5044787dafedd84bb5`). Production database migrations and Vercel deployments are still pending.
 
 
 ## Family-grouped arrival/departure SMS and selected provider
@@ -106,3 +106,15 @@ The attendance dashboard and API are in the draft development branch; they are n
 - SMS wallet price is NGN 8 per SMS segment. The school dashboard shows the unit balance and provides Paystack checkout for purchases (minimum 10 units). Units are credited only after server-side Paystack transaction verification confirms a successful NGN payment for the exact expected amount and reference.
 - Wallet purchase intents and ledger entries are school-scoped. The SQL debit function uses a locked wallet row and an idempotent reference to prevent double debits; the attendance API does not create new outbox rows when the school's balance is zero.
 - **Not yet live:** no production Paystack secret or Africa's Talking credentials/sender ID have been configured. A durable SMS dispatcher, segment-aware wallet debit/refund around provider acceptance, provider delivery receipts/retries, and verified guardian phone/consent workflow remain required before outgoing SMS is enabled. The current recipient UI lets school admins enter a contact and record their consent confirmation; it is not an independent phone ownership verification flow.
+
+
+## Durable prepaid SMS dispatch milestone (PR #30)
+
+- Adds a protected internal dispatcher endpoint at `GET /api/v1/attendance/sms-dispatch`. It requires a bearer secret of at least 32 characters and refuses to claim work if Africa's Talking credentials or sender ID are missing.
+- Adds database-backed `FOR UPDATE SKIP LOCKED` claims with three-minute leases, preventing overlapping scheduler runs from sending the same outbox row concurrently.
+- The worker composes one family message from the exact attendance batch and each child's own event timestamp/timezone.
+- It calculates GSM-7/UCS-2 segment units and atomically debits the school's wallet before making a provider request. Debits and refunds use attempt-specific idempotency references.
+- Definitive provider rejections are refunded and retried with backoff up to three attempts. Ambiguous network/provider outcomes are marked `uncertain` and are not automatically resent, to avoid duplicate safeguarding notifications. Expired pre-submission leases are requeued; expired in-flight submissions become `uncertain`.
+- A GitHub Actions schedule calls the dispatcher every five minutes. It requires repository secrets `SAGE_SMS_DISPATCH_URL` and `SAGE_SMS_DISPATCH_SECRET`; the API must also have the matching `SAGE_SMS_DISPATCH_SECRET` configured.
+- **Not live until operational setup:** PR #30 must pass CI and be merged; Alembic migration `d4a7c9e2f601` must be applied through the protected production migration workflow; API deployment and secrets must be configured; Africa's Talking credentials and approved sender ID must be provisioned.
+- Provider delivery receipts/webhook and parent phone ownership verification/consent remain outstanding. `sent` means provider accepted the request, not handset delivery confirmation.
