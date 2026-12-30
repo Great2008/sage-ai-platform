@@ -13,14 +13,17 @@ export default function LearningPage() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getSageLessonLibrary(), getMySageLessonProgress()])
-      .then(([library, saved]) => {
+    setNow(Date.now());
+    Promise.all([getSageLessonLibrary(), getMySageLessonProgress(), getMyAssignedSageLessons()])
+      .then(([library, saved, assigned]) => {
         if (!active) return;
         setLessons(library.lessons);
         setProgress(saved.items);
+        setAssignedLessons(assigned.lessons);
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : "Unable to load your learning library.");
@@ -36,6 +39,14 @@ export default function LearningPage() {
     () => new Map(currentProgress.map((item) => [item.lesson.id, item.progress])),
     [currentProgress],
   );
+  const sortedAssignedLessons = useMemo(() => [...assignedLessons].sort((a, b) => {
+    const aDone = progressByLesson.get(a.id)?.status === "completed";
+    const bDone = progressByLesson.get(b.id)?.status === "completed";
+    if (aDone !== bDone) return aDone ? 1 : -1;
+    const aDue = a.assignment.due_at ? new Date(a.assignment.due_at).getTime() : Number.POSITIVE_INFINITY;
+    const bDue = b.assignment.due_at ? new Date(b.assignment.due_at).getTime() : Number.POSITIVE_INFINITY;
+    return aDue - bDue;
+  }), [assignedLessons, progressByLesson]);
   const filtered = lessons.filter((lesson) => {
     const term = search.trim().toLowerCase();
     return !term || [lesson.title, lesson.subject, lesson.topic, lesson.summary].some((value) => value.toLowerCase().includes(term));
@@ -72,18 +83,21 @@ export default function LearningPage() {
 
         {error && <div className="learning-empty" role="alert"><h3>We could not load your lessons</h3><p>{error}</p></div>}
 
-        {assignedLessons.length > 0 && (
+        {sortedAssignedLessons.length > 0 && (
           <section className="learning-section">
-            <div className="learning-section-heading"><div><h3>Assigned by your school</h3><p>Lessons selected for your active class. Check due dates and continue your class work.</p></div><span className="learning-course-count">{assignedLessons.length} assigned</span></div>
+            <div className="learning-section-heading"><div><h3>Assigned by your school</h3><p>Lessons selected for your active class. Check due dates and continue your class work.</p></div><span className="learning-course-count">{sortedAssignedLessons.length} assigned</span></div>
             <div className="learning-course-grid">
-              {assignedLessons.map((lesson) => {
+              {sortedAssignedLessons.map((lesson) => {
                 const saved = progressByLesson.get(lesson.id);
                 const done = saved?.status === "completed";
+                const dueAt = lesson.assignment.due_at ? new Date(lesson.assignment.due_at).getTime() : null;
+                const overdue = now !== null && !done && dueAt !== null && dueAt < now;
+                const dueSoon = now !== null && !done && dueAt !== null && dueAt >= now && dueAt - now <= 48 * 60 * 60 * 1000;
                 return <article className="learning-course-card" key={lesson.assignment.id}>
-                  <div className="learning-course-top"><div className="learning-course-icon purple"><BookOpen size={23} /></div><span className={`learning-status ${done ? "completed" : ""}`}>{done ? "Completed" : saved ? "In progress" : "Assigned"}</span></div>
+                  <div className="learning-course-top"><div className="learning-course-icon purple"><BookOpen size={23} /></div><span className={`learning-status ${done ? "completed" : overdue ? "overdue" : dueSoon ? "due-soon" : ""}`}>{done ? "Completed" : overdue ? "Overdue" : dueSoon ? "Due soon" : saved ? "In progress" : "Assigned"}</span></div>
                   <div className="learning-course-content"><span className="learning-course-topic">{lesson.subject} · {lesson.topic}</span><h3>{lesson.title}</h3><p>{lesson.summary}</p></div>
                   <div className="learning-course-meta"><span><GraduationCap size={14} />{lesson.education_level}</span><span><Clock3 size={14} />{lesson.estimated_minutes} min</span></div>
-                  <div className="learning-next"><div><small>{lesson.assignment.due_at ? "DUE" : "ASSIGNED"}</small><strong>{lesson.assignment.due_at ? new Date(lesson.assignment.due_at).toLocaleDateString() : "No due date"}</strong></div><Link href={`/learning/lessons/${lesson.id}`} className="learning-course-action"><Play size={14} />{done ? "Review" : saved ? "Continue" : "Start"}</Link></div>
+                  <div className="learning-next"><div><small>{overdue ? "OVERDUE" : lesson.assignment.due_at ? "DUE" : "ASSIGNED"}</small><strong>{lesson.assignment.due_at ? `${overdue ? "Past due · " : ""}${new Date(lesson.assignment.due_at).toLocaleDateString()}` : "No due date"}</strong></div><Link href={`/learning/lessons/${lesson.id}`} className="learning-course-action"><Play size={14} />{done ? "Review" : saved ? "Continue" : "Start"}</Link></div>
                 </article>;
               })}
             </div>
