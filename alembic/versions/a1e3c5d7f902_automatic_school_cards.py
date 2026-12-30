@@ -46,7 +46,8 @@ def upgrade() -> None:
       END IF;
 
       IF NEW.is_active AND NEW.institution_id IS NOT NULL
-         AND NEW.role IN ('student','teacher','institution_admin') THEN
+         AND NEW.role IN ('student','teacher','institution_admin')
+         AND EXISTS (SELECT 1 FROM public.institutions WHERE id=NEW.institution_id AND is_active=true) THEN
         v_category := CASE WHEN NEW.role='student' THEN 'student' ELSE 'staff' END;
 
         INSERT INTO public.reads_identity_credentials(auth_user_id,reads_user_id)
