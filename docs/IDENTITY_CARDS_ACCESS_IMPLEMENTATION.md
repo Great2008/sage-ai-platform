@@ -123,11 +123,11 @@ The initial identity, ID-card, safeguarding and attendance foundation was merged
 ## Parent-controlled SMS verification and consent (PR #33)
 
 - Parents and guardians can select a linked school, verify their own Nigerian mobile number through a six-digit one-time code, and independently opt in to arrival and/or departure SMS.
-- Verification codes are stored only as hashes, expire after five minutes, allow at most five attempts, and have a 60-second resend cooldown.
+- Verification codes are stored only as HMAC hashes using the configured READS signing secret, expire after five minutes, allow at most five attempts, and have a 60-second per-parent/per-school resend cooldown.
 - A successful verification creates per-child, per-school, per-event consent records and synchronises only the parent's selected preferences into the existing school SMS recipient records.
-- Parents can withdraw arrival or departure consent at any time. Withdrawal disables the corresponding recipient rows immediately, preventing future dispatch.
+- Parents can withdraw arrival or departure consent at any time. Withdrawal disables the corresponding recipient rows immediately, preventing future dispatch. Revoking a guardian-child school link also automatically withdraws that link's SMS consent and disables its recipients.
 - Consent changes are written to an append-only audit table containing the event type, action and last four phone digits; the full phone number is not copied into the audit log.
 - School administrators can see whether a parent has verified and consented, and can enable or disable an already-consented notification. They cannot enter a parent's phone number or assert consent on the parent's behalf.
 - Parent self-service UI is available under **SMS Preferences** for guardian/parent accounts.
-- OTP delivery requires the configured Africa's Talking transactional SMS credentials and approved sender ID. No production SMS has been sent as part of this build.
+- OTP delivery requires the configured Africa's Talking transactional SMS credentials and approved sender ID, and consumes one unit from the school's prepaid SMS wallet. Definite provider rejections are refunded; ambiguous delivery outcomes remain charged to avoid free duplicate attempts. No production SMS has been sent as part of this build.
 - Migration `e8b4c2d7a901` depends on the SMS dispatch migration `d4a7c9e2f601`; both remain unapplied in production.
