@@ -111,7 +111,7 @@ export default function AttendancePage(){
       await sageApiFetch("/api/v1/attendance/sms-recipients",{method:"PUT",body:JSON.stringify({
         child_auth_user_id:next.child_auth_user_id,guardian_auth_user_id:next.guardian_auth_user_id,
         event_type:next.event_type,phone_number:next.phone_number||"",enabled:next.enabled,
-        consent_confirmed:next.consent_confirmed,
+        consent_confirmed:false,
       })});
       setSmsRecipients(current=>current.map(row=>row.child_auth_user_id===item.child_auth_user_id&&row.guardian_auth_user_id===item.guardian_auth_user_id&&row.event_type===item.event_type?next:row));
       setNotice("Parent SMS recipient settings saved.");
@@ -177,13 +177,13 @@ export default function AttendancePage(){
 
       {role==="institution_admin"&&<section style={panel}>
         <h2 style={heading}>Choose parent SMS recipients</h2>
-        <p style={muted}>Select the parent or guardian who should receive each child's arrival and departure messages. Enter the parent's Nigerian mobile number and confirm that they have agreed to receive these school notifications.</p>
+        <p style={muted}>Parents must verify their own mobile number and grant consent in their READS parent portal. Schools can only enable or disable delivery after consent is recorded.</p>
         {smsRecipients.length?smsRecipients.map(item=><div key={item.child_auth_user_id+item.guardian_auth_user_id+item.event_type} style={{borderTop:"1px solid #eee9f2",padding:"12px 0",display:"grid",gap:8}}>
           <strong style={{color:"#30243b"}}>{item.child_name} - {item.guardian_name}</strong>
           <span style={muted}>{item.event_type==="arrived"?"Arrival notification":"Departure notification"}</span>
-          <input style={input} aria-label={"Mobile number for "+item.guardian_name} placeholder="+2348012345678" defaultValue={item.phone_number||""} onBlur={e=>{if(e.target.value.trim())void saveRecipient(item,{phone_number:e.target.value.trim()});}}/>
+          <span style={muted}>Verified parent number: {item.phone_number||"Not verified yet"}</span>
           <label style={checks}><input type="checkbox" checked={item.enabled} disabled={busy||!item.phone_number} onChange={e=>void saveRecipient(item,{enabled:e.target.checked})}/> Send this notification</label>
-          <label style={checks}><input type="checkbox" checked={item.consent_confirmed} disabled={busy||!item.phone_number} onChange={e=>void saveRecipient(item,{consent_confirmed:e.target.checked})}/> Parent consent confirmed</label>
+          <span style={muted}>{item.consent_confirmed?"Parent consent recorded":"Awaiting parent verification and consent"}</span>
         </div>):<p style={muted}>No active parent-school links were found for this school.</p>}
       </section>}
 
