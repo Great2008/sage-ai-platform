@@ -1,5 +1,6 @@
 """Parent-controlled phone verification and attendance SMS consent."""
 import hashlib
+import hmac
 import secrets
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.security import get_authenticated_db
+from app.core.config import get_settings
 from app.models.identity import User
 from app.services.sms_gateway import is_valid_nigerian_phone, send_transactional_sms
 
@@ -35,6 +37,14 @@ class ParentSmsPreferences(BaseModel):
     institution_id: UUID
     arrival: bool = False
     departure: bool = False
+
+
+def otp_digest(guardian_id: UUID, school_id: UUID, phone_number: str, code: str) -> str:
+    secret = get_settings().SAGE_ID_QR_SECRET
+    if not secret or len(secret) < 32:
+        raise HTTPException(503, "READS phone verification is not configured.")
+    payload = f"reads-parent-sms-otp|{guardian_id}|{school_id}|{phone_number}|{code}".encode()
+    return hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()
 
 
 def guardian_actor(db: Session) -> User:
@@ -100,14 +110,18 @@ def request_parent_phone_verification(body: PhoneVerificationRequest, db: Sessio
     recent = db.execute(text("""
       SELECT last_sent_at FROM public.reads_parent_sms_verifications
       WHERE guardian_auth_user_id=:guardian AND institution_id=:school
-        AND phone_number=:phone AND last_sent_at>now()-interval '60 seconds'
+        AND last_sent_at>now()-interval '60 seconds'
       ORDER BY created_at DESC LIMIT 1
     """), {"guardian": actor.auth_user_id, "school": body.institution_id,
            "phone": body.phone_number}).scalar()
     if recent:
         raise HTTPException(429, "Please wait at least 60 seconds before requesting another code.")
     code = f"{secrets.randbelow(1_000_000):06d}"
-    digest = hashlib.sha256(f"{actor.auth_user_id}:{body.institution_id}:{body.phone_number}:{code}".encode()).hexdigest()
+    digest = otp_digest(actor.auth_user_id, body.institution_id, body.phone_number, code)
+    db.execute(text("""
+      UPDATE public.reads_parent_sms_verifications SET expires_at=now()
+      WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND verified_at IS NULL
+    """), {"guardian": actor.auth_user_id, "school": body.institution_id})
     db.execute(text("""
       INSERT INTO public.reads_parent_sms_verifications
         (guardian_auth_user_id,institution_id,phone_number,code_hash,expires_at)
@@ -121,6 +135,8 @@ def request_parent_phone_verification(body: PhoneVerificationRequest, db: Sessio
         db.rollback()
         raise HTTPException(503, "Phone verification SMS is temporarily unavailable. Please try again later.")
     if not result.accepted:
+        db.execute(text("UPDATE public.reads_parent_sms_verifications SET expires_at=now() WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND phone_number=:phone AND verified_at IS NULL"), {"guardian": actor.auth_user_id, "school": body.institution_id, "phone": body.phone_number})
+        db.commit()
         raise HTTPException(502, "The SMS provider did not accept the verification message.")
     return {"sent": True, "expires_in_seconds": 300, "resend_after_seconds": 60}
 
@@ -140,7 +156,7 @@ def confirm_parent_phone(body: PhoneVerificationConfirm, db: Session = Depends(g
            "phone": body.phone_number}).mappings().first()
     if not row or row["attempts"] >= 5:
         raise HTTPException(400, "Verification code is invalid or expired. Request a new code.")
-    digest = hashlib.sha256(f"{actor.auth_user_id}:{body.institution_id}:{body.phone_number}:{body.code}".encode()).hexdigest()
+    digest = otp_digest(actor.auth_user_id, body.institution_id, body.phone_number, body.code)
     if not secrets.compare_digest(digest, row["code_hash"]):
         db.execute(text("UPDATE public.reads_parent_sms_verifications SET attempts=attempts+1 WHERE id=:id"),
                    {"id": row["id"]})
