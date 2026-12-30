@@ -119,6 +119,23 @@ def ensure_identity(db: Session, auth_id: UUID):
     if not row: raise HTTPException(503, "Could not create READS identity.")
     return dict(row)
 
+def qr_svg_data_uri(token: str) -> str:
+    import base64
+    import qrcode
+    from qrcode.image.svg import SvgPathImage
+
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=5,
+        border=2,
+    )
+    qr.add_data(token)
+    qr.make(fit=True)
+    svg = qr.make_image(image_factory=SvgPathImage).to_string()
+    return "data:image/svg+xml;base64," + base64.b64encode(svg).decode("ascii")
+
+
 def qr_for(card_id: UUID):
     secret = get_settings().SAGE_ID_QR_SECRET
     if not secret or len(secret) < 32:
@@ -176,9 +193,15 @@ def identity_set_pin(body: PinRequest, db: Session = Depends(get_authenticated_d
 @router.get("/identity/me/cards")
 def digital_cards(db: Session = Depends(get_authenticated_db)):
     auth_id = UUID(str(db.info["sage_claims"]["sub"]))
-    rows = db.execute(text("""SELECT id,institution_id,category,card_number,status,issued_at,expires_at
-      FROM public.reads_id_cards WHERE auth_user_id=:uid AND status='active'
-      AND (expires_at IS NULL OR expires_at>now()) ORDER BY issued_at DESC"""), {"uid":auth_id}).mappings().all()
+    rows = db.execute(text("""SELECT c.id,c.institution_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,
+        school.name AS institution_name,owner.full_name,identity.reads_user_id
+      FROM public.reads_id_cards c
+      JOIN public.users owner ON owner.auth_user_id=c.auth_user_id
+      LEFT JOIN public.institutions school ON school.id=c.institution_id
+      LEFT JOIN public.reads_identity_credentials identity ON identity.auth_user_id=c.auth_user_id
+      WHERE c.auth_user_id=:uid AND c.status='active'
+        AND (c.expires_at IS NULL OR c.expires_at>now()) ORDER BY c.issued_at DESC"""),
+      {"uid":auth_id}).mappings().all()
     cards = []
     for row in rows:
         try:
@@ -189,7 +212,7 @@ def digital_cards(db: Session = Depends(get_authenticated_db)):
             token = None
         cards.append({**dict(row),"id":str(row["id"]),
             "institution_id":str(row["institution_id"]) if row["institution_id"] else None,
-            "qr_token":token})
+            "qr_token":token,"qr_svg_data_uri":qr_svg_data_uri(token) if token else None})
     return {"cards":cards}
 
 @router.post("/identity/cards",status_code=status.HTTP_201_CREATED)
@@ -212,15 +235,30 @@ def issue_card(body: IssueCardRequest, db: Session = Depends(get_authenticated_d
         if error.status_code != 503:
             raise
         token = None
-    return {"card":{"id":str(card_id),"card_number":number,"user_id":identity["reads_user_id"],"category":body.category,"status":"active","expires_at":body.expires_at},"qr_token":token}
+    return {"card":{"id":str(card_id),"card_number":number,"user_id":identity["reads_user_id"],"category":body.category,"status":"active","expires_at":body.expires_at},"qr_token":token,"qr_svg_data_uri":qr_svg_data_uri(token) if token else None}
 
 @router.get("/identity/cards")
 def school_cards(db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
-    rows=db.execute(text("""SELECT c.id,c.auth_user_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,i.reads_user_id
-      FROM public.reads_id_cards c LEFT JOIN public.reads_identity_credentials i ON i.auth_user_id=c.auth_user_id
-      WHERE c.institution_id=:school ORDER BY c.issued_at DESC"""),{"school":admin.institution_id}).mappings().all()
-    return {"cards":[{**dict(r),"id":str(r["id"]),"auth_user_id":str(r["auth_user_id"])} for r in rows]}
+    rows=db.execute(text("""SELECT c.id,c.auth_user_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,
+        identity.reads_user_id,owner.full_name,school.name AS institution_name
+      FROM public.reads_id_cards c
+      JOIN public.users owner ON owner.auth_user_id=c.auth_user_id
+      JOIN public.institutions school ON school.id=c.institution_id
+      LEFT JOIN public.reads_identity_credentials identity ON identity.auth_user_id=c.auth_user_id
+      WHERE c.institution_id=:school ORDER BY c.issued_at DESC"""),
+      {"school":admin.institution_id}).mappings().all()
+    cards=[]
+    for row in rows:
+        try:
+            token=qr_for(row["id"])
+        except HTTPException as error:
+            if error.status_code != 503:
+                raise
+            token=None
+        cards.append({**dict(row),"id":str(row["id"]),"auth_user_id":str(row["auth_user_id"]),
+                      "qr_token":token,"qr_svg_data_uri":qr_svg_data_uri(token) if token else None})
+    return {"cards":cards}
 
 @router.patch("/identity/cards/{card_id}/status")
 def card_status(card_id: UUID, body: StatusRequest, db: Session = Depends(get_authenticated_db)):
