@@ -100,7 +100,10 @@ def upgrade() -> None:
 
     CREATE POLICY academic_timetables_select ON public.academic_timetables
       FOR SELECT TO sage_app
-      USING (public.sage_can_view_timetable(institution_id,class_id));
+      USING (
+        public.sage_is_timetable_admin(institution_id)
+        OR (status='published' AND public.sage_can_view_timetable(institution_id,class_id))
+      );
     CREATE POLICY academic_timetables_insert ON public.academic_timetables
       FOR INSERT TO sage_app
       WITH CHECK (public.sage_is_timetable_admin(institution_id));
@@ -114,7 +117,16 @@ def upgrade() -> None:
 
     CREATE POLICY timetable_slots_select ON public.timetable_slots
       FOR SELECT TO sage_app
-      USING (public.sage_can_view_timetable(institution_id,class_id));
+      USING (
+        public.sage_is_timetable_admin(institution_id)
+        OR (
+          public.sage_can_view_timetable(institution_id,class_id)
+          AND EXISTS (
+            SELECT 1 FROM public.academic_timetables t
+            WHERE t.id=timetable_slots.timetable_id AND t.status='published'
+          )
+        )
+      );
     CREATE POLICY timetable_slots_insert ON public.timetable_slots
       FOR INSERT TO sage_app
       WITH CHECK (public.sage_is_timetable_admin(institution_id));
