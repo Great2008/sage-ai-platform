@@ -18,6 +18,22 @@ class SmsResult:
     detail: str | None = None
 
 
+def build_attendance_message(school_name: str, child_names: list[str], event_type: str) -> str:
+    if event_type not in {"arrived", "departed"}:
+        raise ValueError("Unsupported attendance event type.")
+    names = [name.strip() for name in child_names if name and name.strip()]
+    if not names:
+        raise ValueError("At least one child name is required.")
+    if len(names) == 1:
+        family = names[0]
+    elif len(names) == 2:
+        family = f"{names[0]} and {names[1]}"
+    else:
+        family = ", ".join(names[:-1]) + f" and {names[-1]}"
+    action = "arrived at" if event_type == "arrived" else "have been signed out from"
+    return f"READS: {family} {action} {school_name}."
+
+
 def send_transactional_sms(phone_number: str, message: str) -> SmsResult:
     settings = get_settings()
     if settings.SMS_PROVIDER != "africas_talking":
