@@ -6,7 +6,7 @@ import { getAuthenticatedProfile, sageApiFetch } from "@/lib/api";
 import { getInstitutionMembers, type InstitutionMember } from "@/lib/institution-academics";
 import { CreditCard, RefreshCw, ShieldCheck } from "lucide-react";
 
-type Card = { id:string; auth_user_id:string; category:string; card_number:string; status:string; issued_at:string; expires_at:string|null; reads_user_id:string|null };
+type Card = { id:string; auth_user_id:string; category:string; card_number:string; status:string; issued_at:string; expires_at:string|null; reads_user_id:string|null; full_name:string; institution_name:string; qr_svg_data_uri:string|null };
 type Service = { service_code:string; audience:string; enabled:boolean; policy:Record<string,unknown> };
 type CollectorRequest = {id:string;child_name:string|null;collector_name:string|null;valid_from:string;valid_until:string;max_uses:number;uses:number;status:string};
 type TemporaryStaffCredential = {id:string;subject_name:string;valid_from:string;valid_until:string;max_uses:number|null;uses:number;status:string;permissions:{services?:string[]};created_at:string};
@@ -21,6 +21,7 @@ export default function IdCardsPage() {
   const [students,setStudents]=useState<InstitutionMember[]>([]);
   const [staff,setStaff]=useState<InstitutionMember[]>([]);
   const [cards,setCards]=useState<Card[]>([]);
+  const [printingCard,setPrintingCard]=useState<Card|null>(null);
   const [services,setServices]=useState<Service[]>([]);
   const [collectorRequests,setCollectorRequests]=useState<CollectorRequest[]>([]);
   const [temporaryCredentials,setTemporaryCredentials]=useState<TemporaryStaffCredential[]>([]);
@@ -71,6 +72,12 @@ export default function IdCardsPage() {
     } catch(e){setError(e instanceof Error?e.message:"Could not issue card.");}
     finally{setBusy(false);}
   }
+  function printCard(card:Card){
+    if(!card.qr_svg_data_uri){setError("QR artwork is unavailable. Check the READS QR signing secret.");return;}
+    setPrintingCard(card);
+    window.setTimeout(()=>window.print(),150);
+  }
+
   async function changeStatus(card:Card,status:"active"|"suspended"|"revoked"){
     if(status==="revoked"&&!window.confirm("Revoke this card? It will no longer verify."))return;
     setBusy(true);setError("");setNotice("");
@@ -222,11 +229,41 @@ export default function IdCardsPage() {
         <section style={panel}>
           <h2 style={heading}>Issued school cards ({cards.length})</h2>
           {cards.length===0?<p style={muted}>No cards have been issued yet.</p>:cards.map(card=><article key={card.id} style={cardRow}>
-            <div><strong style={{color:"#30243b"}}>{card.card_number}</strong><p style={muted}>{card.reads_user_id??card.auth_user_id} · {card.category} · {card.status}</p><small style={{color:"#777"}}>Issued {new Date(card.issued_at).toLocaleDateString()}</small></div>
-            <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>{card.status!=="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void changeStatus(card,"active")}>Reactivate</button>}{card.status==="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void changeStatus(card,"suspended")}>Suspend</button>}{card.status!=="revoked"&&<button type="button" disabled={busy} style={danger} onClick={()=>void changeStatus(card,"revoked")}>Revoke</button>}</div>
+            <div><strong style={{color:"#30243b"}}>{card.full_name} · {card.card_number}</strong><p style={muted}>{card.reads_user_id??card.auth_user_id} · {card.category} · {card.status}</p><small style={{color:"#777"}}>Issued {new Date(card.issued_at).toLocaleDateString()}</small></div>
+            <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>{card.status==="active"&&<button type="button" disabled={busy||!card.qr_svg_data_uri} style={secondary} onClick={()=>printCard(card)}>Print card</button>}{card.status!=="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void changeStatus(card,"active")}>Reactivate</button>}{card.status==="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void changeStatus(card,"suspended")}>Suspend</button>}{card.status!=="revoked"&&<button type="button" disabled={busy} style={danger} onClick={()=>void changeStatus(card,"revoked")}>Revoke</button>}</div>
           </article>)}
         </section>
       </>}
+      {printingCard&&<div className="reads-print-root"><article className="reads-id-card">
+        <header><b>READS</b><span>{printingCard.institution_name||"FAMILY IDENTITY"}</span></header>
+        <div className="reads-id-content">
+          <div className="reads-id-details"><small>OFFICIAL IDENTITY CARD</small><h2>{printingCard.full_name}</h2><strong>{printingCard.category.toUpperCase()}</strong><p>READS ID: {printingCard.reads_user_id||"—"}</p><p>CARD NO: {printingCard.card_number}</p><small>Valid {printingCard.expires_at?"until "+new Date(printingCard.expires_at).toLocaleDateString():"while active"}</small></div>
+          {printingCard.qr_svg_data_uri&&<img src={printingCard.qr_svg_data_uri} alt="Secure READS identity QR code"/>}
+        </div>
+        <footer>Present this card for authorised READS services. Identity verification does not replace service permissions.</footer>
+      </article></div>}
+      <style jsx global>{\`
+        .reads-print-root{display:none}
+        @page{size:85.6mm 54mm;margin:0}
+        @media print{
+          html,body{width:85.6mm!important;height:54mm!important;margin:0!important;padding:0!important}
+          body *{visibility:hidden!important}
+          .reads-print-root,.reads-print-root *{visibility:visible!important}
+          .reads-print-root{display:grid!important;position:fixed!important;inset:0!important;place-items:center!important;background:#fff!important}
+          .reads-id-card{width:85.6mm;height:54mm;box-sizing:border-box;padding:4mm;background:#fff;border:0.3mm solid #593d72;color:#30243b;font-family:Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+          .reads-id-card header{display:flex;justify-content:space-between;align-items:center;border-bottom:0.5mm solid #593d72;padding-bottom:2mm;font-size:8pt}
+          .reads-id-card header b{font-size:15pt;letter-spacing:1.5pt;color:#593d72}
+          .reads-id-card header span{font-size:7pt;font-weight:700;text-transform:uppercase;max-width:48mm;text-align:right}
+          .reads-id-content{display:flex;align-items:center;justify-content:space-between;gap:3mm;flex:1;padding:2mm 0}
+          .reads-id-details{min-width:0;flex:1}
+          .reads-id-details small{font-size:5.5pt;color:#6b6472}
+          .reads-id-details h2{font-size:12pt;margin:1mm 0;overflow-wrap:anywhere}
+          .reads-id-details strong{font-size:7pt;color:#593d72}
+          .reads-id-details p{font-size:6pt;margin:1mm 0}
+          .reads-id-content img{width:25mm;height:25mm;object-fit:contain}
+          .reads-id-card footer{border-top:0.2mm solid #ddd;padding-top:1.5mm;font-size:5pt;color:#6b6472}
+        }
+      \`}</style>
     </main>
   </AppShell>;
 }
