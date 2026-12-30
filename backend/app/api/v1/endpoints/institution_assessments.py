@@ -36,6 +36,14 @@ class AssessmentQuestion(BaseModel):
             raise ValueError("Provide between two and five distinct, non-empty answer options.")
         return cleaned
 
+    @field_validator("correct_answer")
+    @classmethod
+    def answer_must_match_an_option(cls, value: int, info) -> int:
+        options = info.data.get("options", [])
+        if value >= len(options):
+            raise ValueError("The correct answer must refer to an available option.")
+        return value
+
 
 class CreateInstitutionAssessment(BaseModel):
     model_config = ConfigDict(extra="forbid")
