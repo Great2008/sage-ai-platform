@@ -22,6 +22,15 @@ class AssignLessonRequest(BaseModel):
     due_at: datetime | None = None
 
 
+def _validate_due_at(due_at: datetime | None, now: datetime | None = None) -> None:
+    if due_at is None:
+        return
+    if due_at.tzinfo is None or due_at.utcoffset() is None:
+        raise HTTPException(status_code=422, detail="Due date must include a timezone.")
+    if due_at <= (now or datetime.now(timezone.utc)):
+        raise HTTPException(status_code=422, detail="Due date must be in the future.")
+
+
 def _actor(db: Session) -> User:
     try:
         auth_id = UUID(str(db.info["sage_claims"]["sub"]))
@@ -113,11 +122,7 @@ def assign_class_lesson(class_id: UUID, request: AssignLessonRequest, db: Sessio
     if version is None:
         raise HTTPException(status_code=409, detail="This lesson does not have a published version.")
     due_at = request.due_at
-    if due_at is not None:
-        if due_at.tzinfo is None:
-            raise HTTPException(status_code=422, detail="Due date must include a timezone.")
-        if due_at <= datetime.now(timezone.utc):
-            raise HTTPException(status_code=422, detail="Due date must be in the future.")
+    _validate_due_at(due_at)
     existing = db.query(ClassLessonAssignment).filter(
         ClassLessonAssignment.class_id == class_id,
         ClassLessonAssignment.lesson_version_id == version.id,
@@ -169,7 +174,6 @@ def class_learning_activity(class_id: UUID, db: Session = Depends(get_authentica
     ).order_by(ClassLessonAssignment.assigned_at.desc()).all()
 
     student_rows = []
-    active_profiles = {profile.id: user for _, user, profile in enrolments if profile is not None}
     for _, user, profile in enrolments:
         progress_rows = []
         if profile is not None and assignments:
