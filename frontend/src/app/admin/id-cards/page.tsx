@@ -8,7 +8,7 @@ import { CreditCard, RefreshCw, ShieldCheck } from "lucide-react";
 
 type Card = { id:string; auth_user_id:string; category:string; card_number:string; status:string; issued_at:string; expires_at:string|null; reads_user_id:string|null; full_name:string; institution_name:string };
 type Service = { service_code:string; audience:string; enabled:boolean; policy:Record<string,unknown> };
-type Branding = {logo_url:string|null;primary_color:string;accent_color:string;show_reads_user_id:boolean;show_card_number:boolean;show_expiry:boolean};
+type Branding = {display_name:string|null;logo_url:string|null;primary_color:string;accent_color:string;show_reads_user_id:boolean;show_card_number:boolean;show_expiry:boolean};
 type PrintableCard = Card & {qr_svg_data_uri:string;logo_url:string|null;primary_color:string;accent_color:string;show_reads_user_id:boolean;show_card_number:boolean;show_expiry:boolean};
 type CollectorRequest = {id:string;child_name:string|null;collector_name:string|null;valid_from:string;valid_until:string;max_uses:number;uses:number;status:string};
 type TemporaryStaffCredential = {id:string;subject_name:string;valid_from:string;valid_until:string;max_uses:number|null;uses:number;status:string;permissions:{services?:string[]};created_at:string};
@@ -191,6 +191,7 @@ export default function IdCardsPage() {
           <h2 style={heading}>School card appearance</h2>
           <p style={muted}>Customise your school's printed student and staff cards. The school name and secure QR code always remain visible; only approved identity fields can be toggled.</p>
           <div style={fields}>
+            <label style={field}>Printed school name<input style={input} value={branding.display_name||""} onChange={e=>setBranding(v=>({...v,display_name:e.target.value||null}))} placeholder="Use official school name if blank"/></label>
             <label style={field}>School logo HTTPS URL<input style={input} value={branding.logo_url||""} onChange={e=>setBranding(v=>({...v,logo_url:e.target.value||null}))} placeholder="https://school.example/logo.png"/></label>
             <label style={field}>Primary colour<input type="color" style={{...input,height:42,padding:4}} value={branding.primary_color} onChange={e=>setBranding(v=>({...v,primary_color:e.target.value.toUpperCase()}))}/></label>
             <label style={field}>Accent colour<input type="color" style={{...input,height:42,padding:4}} value={branding.accent_color} onChange={e=>setBranding(v=>({...v,accent_color:e.target.value.toUpperCase()}))}/></label>
@@ -285,13 +286,14 @@ export default function IdCardsPage() {
           .reads-print-root{display:grid!important;position:fixed!important;inset:0!important;place-items:center!important;background:#fff!important}
           .reads-id-card{width:85.6mm;height:54mm;box-sizing:border-box;padding:4mm;background:#fff;border:0.3mm solid var(--reads-primary, #593d72);color:#30243b;font-family:Arial,sans-serif;display:flex;flex-direction:column;overflow:hidden}
           .reads-id-card header{display:flex;justify-content:space-between;align-items:center;border-bottom:0.5mm solid var(--reads-primary, #593d72);padding-bottom:2mm;font-size:8pt}
+          .reads-id-card header .reads-id-logo{max-width:12mm;max-height:9mm;object-fit:contain;margin-right:2mm}
           .reads-id-card header b{font-size:15pt;letter-spacing:1.5pt;color:var(--reads-primary, #593d72)}
           .reads-id-card header span{font-size:7pt;font-weight:700;text-transform:uppercase;max-width:48mm;text-align:right}
           .reads-id-content{display:flex;align-items:center;justify-content:space-between;gap:3mm;flex:1;padding:2mm 0}
           .reads-id-details{min-width:0;flex:1}
           .reads-id-details small{font-size:5.5pt;color:#6b6472}
           .reads-id-details h2{font-size:12pt;margin:1mm 0;overflow-wrap:anywhere}
-          .reads-id-details strong{font-size:7pt;color:var(--reads-primary, #593d72)}
+          .reads-id-details strong{font-size:7pt;color:var(--reads-primary, #593d72);border-left:1.5mm solid var(--reads-accent, #B8A5C9);padding-left:1.5mm}
           .reads-id-details p{font-size:6pt;margin:1mm 0}
           .reads-id-content img{width:25mm;height:25mm;object-fit:contain}
           .reads-id-card footer{border-top:0.2mm solid #ddd;padding-top:1.5mm;font-size:5pt;color:#6b6472}
