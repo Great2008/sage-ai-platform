@@ -613,6 +613,38 @@ def _student_can_open_lesson(db: Session, actor: User, lesson: Lesson) -> Lesson
     return _assigned_version_for_student(db, actor, lesson.id)
 
 
+@router.get("/assigned/me")
+def list_my_assigned_lessons(db: Session = Depends(get_authenticated_db)):
+    actor, _ = _student(db)
+    rows = db.query(
+        ClassLessonAssignment, Lesson, LessonVersion
+    ).join(
+        StudentEnrolment, StudentEnrolment.class_id == ClassLessonAssignment.class_id
+    ).join(
+        Lesson, Lesson.id == ClassLessonAssignment.lesson_id
+    ).join(
+        LessonVersion, LessonVersion.id == ClassLessonAssignment.lesson_version_id
+    ).filter(
+        StudentEnrolment.student_user_id == actor.id,
+        StudentEnrolment.status == "active",
+        StudentEnrolment.institution_id == actor.institution_id,
+        ClassLessonAssignment.institution_id == actor.institution_id,
+        ClassLessonAssignment.is_active.is_(True),
+        Lesson.is_active.is_(True),
+        LessonVersion.status == "published",
+    ).order_by(ClassLessonAssignment.due_at.asc().nullslast(), ClassLessonAssignment.assigned_at.desc()).all()
+    result = []
+    for assignment, lesson, version in rows:
+        item = _serialize_lesson(lesson, version)
+        item["assignment"] = {
+            "id": str(assignment.id),
+            "due_at": assignment.due_at,
+            "assigned_at": assignment.assigned_at,
+        }
+        result.append(item)
+    return {"lessons": result}
+
+
 @router.get("/library")
 def browse_lesson_library(
     subject: str | None = None,
