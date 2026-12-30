@@ -242,7 +242,7 @@ export default function IdCardsPage() {
         </div>
         <footer>Present this card for authorised READS services. Identity verification does not replace service permissions.</footer>
       </article></div>}
-      <style jsx global>{\`
+      <style jsx global>{`
         .reads-print-root{display:none}
         @page{size:85.6mm 54mm;margin:0}
         @media print{
@@ -263,7 +263,7 @@ export default function IdCardsPage() {
           .reads-id-content img{width:25mm;height:25mm;object-fit:contain}
           .reads-id-card footer{border-top:0.2mm solid #ddd;padding-top:1.5mm;font-size:5pt;color:#6b6472}
         }
-      \`}</style>
+      `}</style>
     </main>
   </AppShell>;
 }
