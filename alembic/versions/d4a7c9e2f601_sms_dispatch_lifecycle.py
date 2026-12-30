@@ -35,7 +35,7 @@ def upgrade() -> None:
     CREATE FUNCTION public.sage_claim_attendance_sms(p_limit integer DEFAULT 20)
     RETURNS TABLE(
       out_id uuid, out_institution_id uuid, out_phone text, out_event_type text,
-      out_school_name text, out_timezone text, out_children jsonb, out_attempts integer
+      out_school_name text, out_timezone text, out_recipient_name text, out_children jsonb, out_attempts integer
     )
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path=pg_catalog,public,pg_temp AS $sage$
@@ -65,6 +65,7 @@ def upgrade() -> None:
       )
       SELECT c.id,c.institution_id,c.recipient_phone,c.event_type,
         i.name,coalesce(s.timezone_name,'Africa/Lagos'),
+        guardian.full_name,
         coalesce((
           SELECT jsonb_agg(jsonb_build_object('name',u.full_name,'event_at',ev.event_at)
                            ORDER BY ev.event_at)
@@ -76,7 +77,8 @@ def upgrade() -> None:
         c.attempts
       FROM claimed c
       JOIN public.institutions i ON i.id=c.institution_id
-      LEFT JOIN public.reads_school_attendance_settings s ON s.institution_id=c.institution_id;
+      LEFT JOIN public.reads_school_attendance_settings s ON s.institution_id=c.institution_id
+      LEFT JOIN public.users guardian ON guardian.auth_user_id=c.guardian_auth_user_id;
     END
     $sage$;
     REVOKE ALL ON FUNCTION public.sage_claim_attendance_sms(integer) FROM PUBLIC;
