@@ -19,6 +19,10 @@ from app.models.lesson import Lesson, LessonProgress, LessonVersion
 router = APIRouter()
 
 
+def _validate_report_dates(from_date: date | None, to_date: date | None) -> None:
+    _validate_report_dates(from_date, to_date)
+
+
 def _report_actor(db: Session) -> User:
     try:
         auth_user_id = UUID(str(db.info["sage_claims"]["sub"]))
