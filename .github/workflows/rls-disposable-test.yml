@@ -765,7 +765,7 @@ jobs:
             1, TIME '09:00', TIME '10:00', 'Room 1'
           );
 
-          DO $
+          DO $body$
           BEGIN
             BEGIN
               INSERT INTO timetable_slots (
@@ -818,7 +818,7 @@ jobs:
               IF SQLERRM NOT LIKE '%timetable_class_clash%' THEN RAISE; END IF;
             END;
           END
-          $;
+          $body$;
 
           UPDATE academic_timetables SET status='published', published_at=now()
           WHERE id='80000000-0000-4000-8000-000000000001';
@@ -828,33 +828,33 @@ jobs:
           SET ROLE sage_app_login;
           BEGIN;
           SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000011', true);
-          DO $
+          DO $body$
           BEGIN
             IF (SELECT count(*) FROM academic_timetables) <> 3 THEN
               RAISE EXCEPTION 'FAIL: school administrator cannot view all school timetables';
             END IF;
           END
-          $;
+          $body$;
 
           SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000021', true);
-          DO $
+          DO $body$
           BEGIN
             IF (SELECT count(*) FROM academic_timetables) <> 1
                OR (SELECT count(*) FROM timetable_slots) <> 2 THEN
               RAISE EXCEPTION 'FAIL: teacher can see draft or unassigned class timetable';
             END IF;
           END
-          $;
+          $body$;
 
           SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000031', true);
-          DO $
+          DO $body$
           BEGIN
             IF (SELECT count(*) FROM academic_timetables) <> 1
                OR (SELECT count(*) FROM timetable_slots) <> 2 THEN
               RAISE EXCEPTION 'FAIL: student can see a timetable outside their active enrolment';
             END IF;
           END
-          $;
+          $body$;
           ROLLBACK;
           RESET ROLE;
           SQL
