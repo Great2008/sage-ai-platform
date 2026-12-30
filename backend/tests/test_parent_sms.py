@@ -1,5 +1,6 @@
 import unittest
 from uuid import uuid4
+from datetime import datetime, timezone
 from pydantic import ValidationError
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -38,7 +39,7 @@ class ParentSmsConsentRequestTests(unittest.TestCase):
         request = ParentCollectorRequest(
             institution_id=uuid4(), child_auth_user_id=uuid4(),
             collector_reads_user_id="RDS-0123456789",
-            valid_until=__import__("datetime").datetime(2027, 1, 1, tzinfo=__import__("datetime").timezone.utc),
+            valid_until=datetime(2027, 1, 1, tzinfo=timezone.utc),
             max_uses=5,
         )
         self.assertEqual(request.max_uses, 5)
@@ -46,7 +47,7 @@ class ParentSmsConsentRequestTests(unittest.TestCase):
             ParentCollectorRequest(
                 institution_id=uuid4(), child_auth_user_id=uuid4(),
                 collector_reads_user_id="not-a-reads-id",
-                valid_until=__import__("datetime").datetime(2027, 1, 1, tzinfo=__import__("datetime").timezone.utc),
+                valid_until=datetime(2027, 1, 1, tzinfo=timezone.utc),
                 max_uses=21,
             )
 
