@@ -248,17 +248,27 @@ def school_cards(db: Session = Depends(get_authenticated_db)):
       LEFT JOIN public.reads_identity_credentials identity ON identity.auth_user_id=c.auth_user_id
       WHERE c.institution_id=:school ORDER BY c.issued_at DESC"""),
       {"school":admin.institution_id}).mappings().all()
-    cards=[]
-    for row in rows:
-        try:
-            token=qr_for(row["id"])
-        except HTTPException as error:
-            if error.status_code != 503:
-                raise
-            token=None
-        cards.append({**dict(row),"id":str(row["id"]),"auth_user_id":str(row["auth_user_id"]),
-                      "qr_token":token,"qr_svg_data_uri":qr_svg_data_uri(token) if token else None})
-    return {"cards":cards}
+    return {"cards":[{**dict(row),"id":str(row["id"]),"auth_user_id":str(row["auth_user_id"])} for row in rows]}
+
+
+@router.get("/identity/cards/{card_id}/print-data")
+def school_card_print_data(card_id: UUID, db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    row=db.execute(text("""SELECT c.id,c.auth_user_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,
+        identity.reads_user_id,owner.full_name,school.name AS institution_name
+      FROM public.reads_id_cards c
+      JOIN public.users owner ON owner.auth_user_id=c.auth_user_id
+      JOIN public.institutions school ON school.id=c.institution_id
+      LEFT JOIN public.reads_identity_credentials identity ON identity.auth_user_id=c.auth_user_id
+      WHERE c.id=:card AND c.institution_id=:school AND c.status='active'
+        AND (c.expires_at IS NULL OR c.expires_at>now())"""),
+      {"card":card_id,"school":admin.institution_id}).mappings().first()
+    if not row:
+        raise HTTPException(404,"Active ID card not found in this school.")
+    token=qr_for(card_id)
+    return {**dict(row),"id":str(row["id"]),"auth_user_id":str(row["auth_user_id"]),
+            "qr_token":token,"qr_svg_data_uri":qr_svg_data_uri(token)}
+
 
 @router.patch("/identity/cards/{card_id}/status")
 def card_status(card_id: UUID, body: StatusRequest, db: Session = Depends(get_authenticated_db)):
