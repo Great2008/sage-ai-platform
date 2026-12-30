@@ -2,16 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
-import { getAuthenticatedProfile, getSageLessonLibrary, type SageLesson } from "@/lib/api";
+import { getAuthenticatedProfile } from "@/lib/api";
 import { getInstitutionClasses, type InstitutionClass } from "@/lib/institution-academics";
-import { assignLessonToClass, getClassAssignedLessons, getClassLearningActivity, type ClassAssignedLesson, type ClassLearningActivity } from "@/lib/class-lessons";
+import { assignLessonToClass, getClassAssignedLessons, getClassLearningActivity, getAvailableClassLessons, type ClassAssignedLesson, type ClassLearningActivity } from "@/lib/class-lessons";
 import { BookOpen, RefreshCw, Users } from "lucide-react";
 
-export default function ClassLessonsPage() {
+type AssignableLesson = { id: string; title: string; subject: string; topic: string; institution_id: string; version: { status: string } };\n\nexport default function ClassLessonsPage() {
   const [role, setRole] = useState("");
   const [classes, setClasses] = useState<InstitutionClass[]>([]);
   const [classId, setClassId] = useState("");
-  const [library, setLibrary] = useState<SageLesson[]>([]);
+  const [library, setLibrary] = useState<AssignableLesson[]>([]);
   const [assigned, setAssigned] = useState<ClassAssignedLesson[]>([]);
   const [activity, setActivity] = useState<ClassLearningActivity | null>(null);
   const [lessonId, setLessonId] = useState("");
@@ -24,7 +24,7 @@ export default function ClassLessonsPage() {
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const [profile, classResult, lessonResult] = await Promise.all([getAuthenticatedProfile(), getInstitutionClasses(), getSageLessonLibrary()]);
+      const [profile, classResult] = await Promise.all([getAuthenticatedProfile(), getInstitutionClasses()]);
       if (profile.role !== "institution_admin" && profile.role !== "teacher") throw new Error("Class lesson management is available to institution administrators and teachers.");
       setRole(profile.role ?? "");
       setClasses(classResult.classes);
