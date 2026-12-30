@@ -24,6 +24,7 @@ export function navFor(role: string | null): NavItem[] {
   switch (role) {
     case "institution_admin": return [HOME, MY_ID, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, TIMETABLE, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
     case "teacher": return [HOME, MY_ID, ATTENDANCE, PICKUP, TIMETABLE, STUDIO, SETTINGS];
+    case "student": return [HOME, MY_ID, TIMETABLE, SETTINGS];
     case "sage_superadmin": return [HOME, MY_ID, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
     default: return [HOME, MY_ID, SETTINGS];
   }
