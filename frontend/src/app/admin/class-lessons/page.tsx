@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import { getAuthenticatedProfile } from "@/lib/api";
 import { getInstitutionClasses, type InstitutionClass } from "@/lib/institution-academics";
-import { assignLessonToClass, getClassAssignedLessons, getClassLearningActivity, getAvailableClassLessons, type ClassAssignedLesson, type ClassLearningActivity } from "@/lib/class-lessons";
+import { assignLessonToClass, getClassAssignedLessons, getClassLearningActivity, getAvailableClassLessons, updateClassLessonDueDate, removeClassLesson, type ClassAssignedLesson, type ClassLearningActivity } from "@/lib/class-lessons";
 import { BookOpen, RefreshCw, Users } from "lucide-react";
 
 type AssignableLesson = { id: string; title: string; subject: string; topic: string; institution_id: string; version: { status: string } };
@@ -23,6 +23,9 @@ export default function ClassLessonsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
+  const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
+  const [dueDateDraft, setDueDateDraft] = useState("");
+  const [removingAssignmentId, setRemovingAssignmentId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -55,6 +58,37 @@ export default function ClassLessonsPage() {
       await assignLessonToClass(classId, lessonId, dueAt ? new Date(dueAt).toISOString() : undefined);
       setLessonId(""); setDueAt(""); await loadClass(classId); setNotice("Published lesson assigned to the class.");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not assign this lesson."); }
+    finally { setSaving(false); }
+  }
+
+  function toLocalDateTime(value: string | null) {
+    if (!value) return "";
+    const date = new Date(value);
+    const offset = date.getTimezoneOffset() * 60000;
+    return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+  }
+
+  async function saveDueDate(assignmentId: string) {
+    if (!classId) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await updateClassLessonDueDate(classId, assignmentId, dueDateDraft ? new Date(dueDateDraft).toISOString() : null);
+      setEditingAssignmentId(null); setDueDateDraft("");
+      await loadClass(classId);
+      setNotice("Assignment due date updated.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not update the due date."); }
+    finally { setSaving(false); }
+  }
+
+  async function confirmRemoveAssignment(assignmentId: string) {
+    if (!classId) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await removeClassLesson(classId, assignmentId);
+      setRemovingAssignmentId(null);
+      await loadClass(classId);
+      setNotice("Lesson removed from this class. Existing learner progress has been retained.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not remove this assignment."); }
     finally { setSaving(false); }
   }
 
@@ -99,9 +133,20 @@ export default function ClassLessonsPage() {
           <section style={{ ...panel, marginTop: 16 }}>
             <h2 style={heading}>Assigned lessons ({assigned.length})</h2>
             {loading ? <p>Loading…</p> : assigned.length === 0 ? <p style={muted}>No lessons have been assigned to this class.</p> : assigned.map((item) => (
-              <article key={item.id} style={lessonRow}>
-                <div><b style={{ color: "#30243b" }}>{item.title}</b><p style={muted}>{item.subject} · {item.topic} · {item.estimated_minutes} min</p></div>
-                <small style={{ color: "#6b6472" }}>{item.due_at ? `Due ${new Date(item.due_at).toLocaleString()}` : "No due date"}</small>
+              <article key={item.id} style={{ ...lessonRow, alignItems: "flex-start", flexWrap: "wrap" }}>
+                <div style={{ minWidth: 180, flex: "1 1 220px" }}><b style={{ color: "#30243b" }}>{item.title}</b><p style={muted}>{item.subject} · {item.topic} · {item.estimated_minutes} min</p><small style={{ color: "#6b6472" }}>{item.due_at ? `Due ${new Date(item.due_at).toLocaleString()}` : "No due date"}</small></div>
+                {editingAssignmentId === item.id ? <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
+                  <label style={field}>New due date<input aria-label={`Due date for ${item.title}`} type="datetime-local" value={dueDateDraft} onChange={(event) => setDueDateDraft(event.target.value)} style={input} /></label>
+                  <button type="button" disabled={saving} onClick={() => void saveDueDate(item.id)} style={secondary}>{saving ? "Saving…" : "Save"}</button>
+                  <button type="button" disabled={saving} onClick={() => { setEditingAssignmentId(null); setDueDateDraft(""); }} style={secondary}>Cancel</button>
+                </div> : removingAssignmentId === item.id ? <div style={{ display: "flex", gap: 7, alignItems: "center", flexWrap: "wrap" }}>
+                  <span style={{ color: "#9a3b3b", fontSize: 12 }}>Remove from class?</span>
+                  <button type="button" disabled={saving} onClick={() => void confirmRemoveAssignment(item.id)} style={danger}>{saving ? "Removing…" : "Confirm remove"}</button>
+                  <button type="button" disabled={saving} onClick={() => setRemovingAssignmentId(null)} style={secondary}>Keep</button>
+                </div> : <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+                  <button type="button" disabled={saving} onClick={() => { setEditingAssignmentId(item.id); setRemovingAssignmentId(null); setDueDateDraft(toLocalDateTime(item.due_at)); }} style={secondary}>Edit due date</button>
+                  <button type="button" disabled={saving} onClick={() => { setRemovingAssignmentId(item.id); setEditingAssignmentId(null); }} style={danger}>Remove</button>
+                </div>}
               </article>
             ))}
           </section>
@@ -161,6 +206,7 @@ const lessonRow: React.CSSProperties = { display: "flex", justifyContent: "space
 const muted: React.CSSProperties = { color: "#6b6472", margin: "4px 0", fontSize: 13 };
 const alert: React.CSSProperties = { background: "#fff0f0", color: "#a23b3b", padding: 13, borderRadius: 10 };
 const noticeStyle: React.CSSProperties = { background: "#edf7f0", color: "#176b40", padding: 13, borderRadius: 10 };
+const danger: React.CSSProperties = { border: "1px solid #edcaca", borderRadius: 9, padding: "9px 12px", background: "#fff5f5", color: "#9a3b3b", fontWeight: 700, cursor: "pointer" };
 const metrics: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10 };
 const metric: React.CSSProperties = { background: "#faf8fc", border: "1px solid #eee9f2", borderRadius: 10, padding: 13, display: "flex", flexDirection: "column", gap: 7, color: "#6b6472", fontSize: 12 };
 const th: React.CSSProperties = { textAlign: "left", borderBottom: "1px solid #e8e2ee", padding: "10px 8px", color: "#655b70", fontSize: 12 };
