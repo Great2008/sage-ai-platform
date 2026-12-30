@@ -63,6 +63,17 @@ def estimate_sms_segments(message: str) -> int:
     return max(1, (length + 66) // 67) if length > 70 else 1
 
 
+def is_configured() -> bool:
+    """Whether the transactional provider can be called without exposing secrets."""
+    settings = get_settings()
+    return bool(
+        settings.SMS_PROVIDER == "africas_talking"
+        and settings.AFRICASTALKING_USERNAME
+        and settings.AFRICASTALKING_API_KEY
+        and settings.AFRICASTALKING_SENDER_ID
+    )
+
+
 def send_transactional_sms(phone_number: str, message: str) -> SmsResult:
     settings = get_settings()
     if settings.SMS_PROVIDER != "africas_talking":
