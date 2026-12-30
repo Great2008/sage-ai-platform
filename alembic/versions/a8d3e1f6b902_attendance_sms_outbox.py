@@ -25,6 +25,7 @@ def upgrade() -> None:
     CREATE TABLE public.reads_student_attendance_events (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
+      student_auth_user_id uuid NOT NULL,
       event_type varchar(16) NOT NULL CHECK (event_type IN ('arrived','departed')),
       event_at timestamptz NOT NULL DEFAULT now(),
       recorded_by uuid NOT NULL,
@@ -37,13 +38,14 @@ def upgrade() -> None:
       ON public.reads_student_attendance_events(institution_id,event_at DESC);
     CREATE INDEX reads_student_attendance_student_time_idx
       ON public.reads_student_attendance_events(student_auth_user_id,event_at DESC);
+    CREATE INDEX reads_student_attendance_family_batch_idx
+      ON public.reads_student_attendance_events(family_batch_id,event_type);
 
     CREATE TABLE public.reads_attendance_sms_outbox (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       family_batch_id uuid NOT NULL,
       institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
       guardian_auth_user_id uuid NOT NULL,
-      student_auth_user_id uuid NOT NULL,
       event_type varchar(16) NOT NULL CHECK (event_type IN ('arrived','departed')),
       status varchar(24) NOT NULL DEFAULT 'awaiting_contact'
         CHECK (status IN ('awaiting_contact','queued','sent','failed','skipped')),
@@ -85,10 +87,15 @@ def upgrade() -> None:
     CREATE POLICY reads_attendance_sms_school_insert
       ON public.reads_attendance_sms_outbox FOR INSERT TO sage_app
       WITH CHECK (public.sage_can_access_school(institution_id)
-        AND EXISTS (SELECT 1 FROM public.reads_guardian_school_access ga
-          WHERE ga.guardian_auth_user_id=reads_attendance_sms_outbox.guardian_auth_user_id
-            AND ga.child_auth_user_id=reads_attendance_sms_outbox.student_auth_user_id
-            AND ga.institution_id=reads_attendance_sms_outbox.institution_id AND ga.status='active'));
+        AND EXISTS (SELECT 1 FROM public.reads_student_attendance_events ev
+          JOIN public.reads_guardian_school_access ga
+            ON ga.child_auth_user_id=ev.student_auth_user_id
+           AND ga.guardian_auth_user_id=reads_attendance_sms_outbox.guardian_auth_user_id
+           AND ga.institution_id=reads_attendance_sms_outbox.institution_id
+           AND ga.status='active'
+          WHERE ev.family_batch_id=reads_attendance_sms_outbox.family_batch_id
+            AND ev.institution_id=reads_attendance_sms_outbox.institution_id
+            AND ev.event_type=reads_attendance_sms_outbox.event_type));
     """)
     
 
