@@ -22,7 +22,7 @@ const SETTINGS: NavItem = { href: "/settings", label: "Settings", hint: "Your ac
 export function navFor(role: string | null): NavItem[] {
   switch (role) {
     case "institution_admin": return [HOME, MY_ID, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, ASSESSMENTS, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
-    case "teacher": return [HOME, MY_ID, ATTENDANCE, PICKUP, CLASSES, ASSESSMENTS, STUDIO, SETTINGS];
+    case "teacher": return [HOME, MY_ID, ATTENDANCE, PICKUP, ASSESSMENTS, STUDIO, SETTINGS];
     case "sage_superadmin": return [HOME, MY_ID, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
     case "student": return [HOME, MY_ID, MY_ASSESSMENTS, SETTINGS];\n    default: return [HOME, MY_ID, SETTINGS];
   }
