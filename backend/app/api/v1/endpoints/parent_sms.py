@@ -179,7 +179,11 @@ def confirm_parent_phone(body: PhoneVerificationConfirm, db: Session = Depends(g
                     AND child_auth_user_id=:child AND event_type=:event
                 """), {"school": body.institution_id, "guardian": actor.auth_user_id,
                        "child": child_id, "event": event_type})
-    audit_consent(db, body.institution_id, actor.auth_user_id, children, "consented", body.phone_number, (["arrived"] if body.arrival else []) + (["departed"] if body.departure else []))
+    selected_events = (["arrived"] if body.arrival else []) + (["departed"] if body.departure else [])
+    withdrawn_events = (["departed"] if body.arrival else []) + (["arrived"] if body.departure else [])
+    audit_consent(db, body.institution_id, actor.auth_user_id, children, "consented", body.phone_number, selected_events)
+    if withdrawn_events:
+        audit_consent(db, body.institution_id, actor.auth_user_id, children, "withdrawn", "", withdrawn_events)
     db.commit()
     return {"verified": True, "children_updated": len(children), "arrival": body.arrival, "departure": body.departure}
 
