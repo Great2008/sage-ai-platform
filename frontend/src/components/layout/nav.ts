@@ -7,6 +7,7 @@ export type NavItem = { href: string; label: string; hint: string; Icon: LucideI
 
 const HOME: NavItem = { href: "/", label: "Home", hint: "Your overview", Icon: LayoutDashboard };
 const MY_ID: NavItem = { href: "/identity", label: "My READS ID", hint: "View your identity and manage your PIN", Icon: CreditCard };
+const LEARNING: NavItem = { href: "/learning", label: "My Learning", hint: "School assignments, lessons and progress", Icon: BookOpen };
 const PICKUP: NavItem = { href: "/pickup", label: "Child Pickup", hint: "Verify parents and authorised collectors", Icon: ShieldCheck };
 const ID_CARDS: NavItem = { href: "/admin/id-cards", label: "ID Cards & Access", hint: "Issue cards and manage school services", Icon: CreditCard };
 const ATTENDANCE: NavItem = { href: "/admin/attendance", label: "Attendance", hint: "Record student arrival and departure", Icon: ClipboardList };
@@ -28,6 +29,7 @@ export function navFor(role: string | null): NavItem[] {
     case "institution_admin": return [HOME, MY_ID, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, CLASS_LESSONS, REPORTS, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
     case "teacher": return [HOME, MY_ID, ATTENDANCE, PICKUP, STUDIO, CLASS_LESSONS, REPORTS, SETTINGS];
     case "sage_superadmin": return [HOME, MY_ID, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
+    case "student": return [HOME, MY_ID, LEARNING, SETTINGS];
     case "guardian":
     case "parent": return [HOME, MY_ID, PARENT_SMS, PARENT_COLLECTORS, SETTINGS];
     default: return [HOME, MY_ID, SETTINGS];
