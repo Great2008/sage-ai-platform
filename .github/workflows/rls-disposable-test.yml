@@ -266,6 +266,21 @@ jobs:
             'draft', 'platform', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
           );
 
+          INSERT INTO institution_assessments (
+            id,institution_id,class_id,teaching_assignment_id,created_by_user_id,title,subject,
+            questions,opens_at,due_at,max_attempts,status,published_at
+          ) VALUES
+            ('72000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',
+             '40000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000001',
+             '10000000-0000-4000-8000-000000000011','Assessment A','Mathematics',
+             '[{"id":"q1","prompt":"Q1","options":["A","B"],"correct_answer":0,"explanation":"E1"},{"id":"q2","prompt":"Q2","options":["A","B"],"correct_answer":1,"explanation":"E2"},{"id":"q3","prompt":"Q3","options":["A","B"],"correct_answer":0,"explanation":"E3"}]'::jsonb,
+             now()-interval '1 hour',now()+interval '1 day',1,'published',now()),
+            ('72000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',
+             '40000000-0000-4000-8000-000000000002','60000000-0000-4000-8000-000000000002',
+             '10000000-0000-4000-8000-000000000012','Assessment B','Mathematics',
+             '[{"id":"q1","prompt":"Q1","options":["A","B"],"correct_answer":0,"explanation":"E1"},{"id":"q2","prompt":"Q2","options":["A","B"],"correct_answer":1,"explanation":"E2"},{"id":"q3","prompt":"Q3","options":["A","B"],"correct_answer":0,"explanation":"E3"}]'::jsonb,
+             now()-interval '1 hour',now()+interval '1 day',1,'published',now());
+
           SET ROLE sage_app_login;
           BEGIN;
           SELECT set_config('sage.auth_user_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
@@ -277,18 +292,6 @@ jobs:
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
             'RLS Test Learner A', 'rls-test-a@example.invalid',
             'student', NULL, true
-          );
-
-          INSERT INTO institution_assessment_attempts (
-            id,assessment_id,institution_id,class_id,student_user_id,attempt_number,
-            answers,score,correct_count,total_questions
-          ) VALUES (
-            '71000000-0000-4000-8000-000000000001',
-            '70000000-0000-4000-8000-000000000001',
-            '10000000-0000-4000-8000-000000000001',
-            '40000000-0000-4000-8000-000000000001',
-            '10000000-0000-4000-8000-000000000031',1,
-            '{"q1":0,"q2":1,"q3":0}'::jsonb,100,3,3
           );
 
           INSERT INTO student_profiles (
@@ -677,6 +680,52 @@ jobs:
 
           -- Student A sees only their own class and enrolment.
           SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000031', true);
+          INSERT INTO institution_assessment_attempts (
+            id,assessment_id,institution_id,class_id,student_user_id,attempt_number,
+            answers,score,correct_count,total_questions
+          ) VALUES (
+            '73000000-0000-4000-8000-000000000001',
+            '72000000-0000-4000-8000-000000000001',
+            '10000000-0000-4000-8000-000000000001',
+            '40000000-0000-4000-8000-000000000001',
+            '10000000-0000-4000-8000-000000000031',1,
+            '{"q1":0,"q2":1,"q3":0}'::jsonb,100,3,3
+          );
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM institution_assessments
+                WHERE id='72000000-0000-4000-8000-000000000001') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: Student A cannot read own published assessment';
+            END IF;
+            IF (SELECT count(*) FROM institution_assessments
+                WHERE id='72000000-0000-4000-8000-000000000002') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: Student A can read another institution assessment';
+            END IF;
+            IF (SELECT count(*) FROM institution_assessment_attempts
+                WHERE id='73000000-0000-4000-8000-000000000001') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: Student A cannot read own assessment result';
+            END IF;
+          END
+          $body$;
+
+          SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000032', true);
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM institution_assessments
+                WHERE id='72000000-0000-4000-8000-000000000001') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: Student B can read another institution assessment';
+            END IF;
+            IF (SELECT count(*) FROM institution_assessments
+                WHERE id='72000000-0000-4000-8000-000000000002') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: Student B cannot read own published assessment';
+            END IF;
+            IF (SELECT count(*) FROM institution_assessment_attempts
+                WHERE id='73000000-0000-4000-8000-000000000001') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: Student B can read Student A assessment result';
+            END IF;
+          END
+          $body$;
+
           DO $body$
           BEGIN
             IF (SELECT count(*) FROM institution_classes) <> 1
