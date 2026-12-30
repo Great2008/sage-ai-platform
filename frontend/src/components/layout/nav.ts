@@ -40,6 +40,8 @@ export function roleLabel(role: string | null): string {
     case "institution_admin": return "School admin";
     case "teacher": return "Teacher";
     case "sage_superadmin": return "SAGE admin";
+    case "guardian":
+    case "parent": return "Parent / guardian";
     default: return "Account";
   }
 }
