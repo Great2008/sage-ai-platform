@@ -89,17 +89,17 @@ def upgrade() -> None:
     ) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path=pg_catalog,public,pg_temp AS $sage$
-    DECLARE v_school uuid; v_status text; v_debited boolean;
+    DECLARE v_school uuid; v_status text; v_debited boolean; v_attempts integer;
     BEGIN
       IF p_segments < 1 OR p_segments > 20 OR length(p_message)=0 OR length(p_message)>5000 THEN
         RAISE EXCEPTION 'invalid_sms_payload' USING ERRCODE='22023';
       END IF;
-      SELECT institution_id,status INTO v_school,v_status
+      SELECT institution_id,status,attempts INTO v_school,v_status,v_attempts
       FROM public.reads_attendance_sms_outbox
       WHERE id=p_id FOR UPDATE;
       IF NOT FOUND OR v_status<>'processing' THEN RETURN false; END IF;
       v_debited := public.sage_debit_sms_wallet(
-        v_school,p_segments,'sms:'||p_id::text,'Attendance SMS dispatch'
+        v_school,p_segments,'sms:'||p_id::text||':'||v_attempts::text,'Attendance SMS dispatch'
       );
       IF NOT v_debited THEN
         UPDATE public.reads_attendance_sms_outbox
@@ -151,7 +151,7 @@ def upgrade() -> None:
           INSERT INTO public.reads_school_sms_wallet_ledger
             (institution_id,entry_type,units,unit_price_kobo,reference,description)
           VALUES(v_row.institution_id,'refund',v_row.charged_units,800,
-            'refund:sms:'||p_id::text,'Refund for rejected attendance SMS')
+            'refund:sms:'||p_id::text||':'||v_row.attempts::text,'Refund for rejected attendance SMS')
           ON CONFLICT(reference) DO NOTHING
           RETURNING id INTO v_refund_id;
           IF v_refund_id IS NOT NULL THEN
