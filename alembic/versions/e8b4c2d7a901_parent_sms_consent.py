@@ -116,6 +116,83 @@ def upgrade() -> None:
     SET search_path=pg_catalog,public,pg_temp AS $sage$
     DECLARE v_inserted uuid;
     BEGIN
+      IF p_reference !~ '^parent-otp:[0-9a-f-]{36}
+      ON CONFLICT(reference) DO NOTHING
+      RETURNING id INTO v_inserted;
+      IF v_inserted IS NULL THEN RETURN false; END IF;
+      UPDATE public.reads_school_sms_wallets
+        SET balance_units=balance_units+1,updated_at=now()
+        WHERE institution_id=p_school;
+      RETURN FOUND;
+    END
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_refund_parent_verification_sms(uuid,text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_refund_parent_verification_sms(uuid,text) TO sage_app;
+
+    CREATE FUNCTION public.sage_parent_sms_schools()
+    RETURNS TABLE(institution_id uuid, school_name text, child_count bigint)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path=pg_catalog,public,pg_temp AS $sage$
+      SELECT ga.institution_id,i.name,count(DISTINCT ga.child_auth_user_id)
+      FROM public.reads_guardian_school_access ga
+      JOIN public.institutions i ON i.id=ga.institution_id
+      JOIN public.users child ON child.auth_user_id=ga.child_auth_user_id
+      WHERE ga.guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND ga.status='active' AND child.is_active=true AND child.role='student'
+      GROUP BY ga.institution_id,i.name
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_parent_sms_schools() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_parent_sms_schools() TO sage_app;
+
+    CREATE FUNCTION public.sage_parent_sms_children(p_school uuid)
+    RETURNS TABLE(child_auth_user_id uuid, child_name text)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path=pg_catalog,public,pg_temp AS $sage$
+      SELECT ga.child_auth_user_id,child.full_name
+      FROM public.reads_guardian_school_access ga
+      JOIN public.users child ON child.auth_user_id=ga.child_auth_user_id
+      WHERE ga.guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND ga.institution_id=p_school AND ga.status='active'
+        AND child.is_active=true AND child.role='student'
+      ORDER BY child.full_name
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_parent_sms_children(uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_parent_sms_children(uuid) TO sage_app;
+
+    CREATE POLICY reads_parent_sms_consent_owner ON public.reads_parent_sms_consents
+      FOR ALL TO sage_app
+      USING (
+        guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND EXISTS (SELECT 1 FROM public.reads_guardian_school_access ga
+          WHERE ga.guardian_auth_user_id=reads_parent_sms_consents.guardian_auth_user_id
+            AND ga.child_auth_user_id=reads_parent_sms_consents.child_auth_user_id
+            AND ga.institution_id=reads_parent_sms_consents.institution_id
+            AND ga.status='active')
+      )
+      WITH CHECK (
+        guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND EXISTS (SELECT 1 FROM public.reads_guardian_school_access ga
+          WHERE ga.guardian_auth_user_id=reads_parent_sms_consents.guardian_auth_user_id
+            AND ga.child_auth_user_id=reads_parent_sms_consents.child_auth_user_id
+            AND ga.institution_id=reads_parent_sms_consents.institution_id
+            AND ga.status='active')
+      );
+    """)
+
+
+def downgrade() -> None:
+    op.execute("""
+    DROP TABLE IF EXISTS public.reads_parent_sms_consent_events;
+    DROP TABLE IF EXISTS public.reads_parent_sms_consents;
+    DROP TABLE IF EXISTS public.reads_parent_sms_verifications;
+    """)
+ OR NOT EXISTS (
+        SELECT 1 FROM public.reads_school_sms_wallet_ledger
+        WHERE institution_id=p_school AND reference=p_reference
+          AND entry_type='debit' AND units=1
+      ) THEN
+        RETURN false;
+      END IF;
       INSERT INTO public.reads_school_sms_wallet_ledger
         (institution_id,entry_type,units,unit_price_kobo,reference,description)
       VALUES(p_school,'refund',1,800,'refund:'||p_reference,'Refund for rejected parent verification SMS')
