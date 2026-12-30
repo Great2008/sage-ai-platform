@@ -292,10 +292,6 @@ def save_sms_recipient(body: SmsRecipientRequest, db: Session = Depends(get_auth
         raise HTTPException(403, "Parents must verify their own phone and grant SMS consent.")
     consent = db.execute(text("""
       SELECT 1 FROM public.reads_parent_sms_consents c
-      JOIN public.reads_parent_sms_verifications v
-        ON v.guardian_auth_user_id=c.guardian_auth_user_id
-       AND v.institution_id=c.institution_id AND v.phone_number=c.phone_number
-       AND v.verified_at IS NOT NULL
       WHERE c.institution_id=:school AND c.child_auth_user_id=:child
         AND c.guardian_auth_user_id=:guardian AND c.event_type=:event
         AND c.phone_number=:phone AND c.withdrawn_at IS NULL
