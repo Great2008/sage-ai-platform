@@ -71,6 +71,11 @@ def upgrade() -> None:
       USING (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true))
       WITH CHECK (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true));
 
+    CREATE POLICY reads_guardian_school_access_parent_self
+      ON public.reads_guardian_school_access FOR SELECT TO sage_app
+      USING (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND status='active');
+
     CREATE POLICY reads_parent_sms_consent_school_staff_select
       ON public.reads_parent_sms_consents FOR SELECT TO sage_app
       USING (public.sage_can_access_school(institution_id));
