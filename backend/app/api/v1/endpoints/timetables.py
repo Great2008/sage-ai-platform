@@ -120,6 +120,8 @@ def list_timetables(
     )
     if academic_session_id:
         query = query.filter(AcademicTimetable.academic_session_id == academic_session_id)
+    if actor.role != "institution_admin":
+        query = query.filter(AcademicTimetable.status == "published")
     if actor.role == "teacher":
         class_ids = db.query(TeachingAssignment.class_id).filter(
             TeachingAssignment.teacher_user_id == actor.id,
@@ -184,6 +186,8 @@ def get_timetable(timetable_id: UUID, db: Session = Depends(get_authenticated_db
     ).one_or_none()
     if item is None or not _can_view_class(db, actor, item.class_id):
         raise HTTPException(404, "Timetable not found.")
+    if actor.role != "institution_admin" and item.status != "published":
+        raise HTTPException(404, "Published timetable not found.")
     rows = db.query(TimetableSlot, TeachingAssignment,).join(
         TeachingAssignment, TeachingAssignment.id == TimetableSlot.teaching_assignment_id
     ).filter(TimetableSlot.timetable_id == item.id).order_by(
