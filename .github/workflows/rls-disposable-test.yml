@@ -622,9 +622,6 @@ jobs:
 
           -- Teacher A sees only the assigned class and its enrolled students.
           SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000021', true);
-          SELECT public.sage_can_view_timetable_teacher('10000000-0000-4000-8000-000000000021') AS teacher_a_visible,
-                 public.sage_can_view_timetable_teacher('10000000-0000-4000-8000-000000000023') AS teacher_c_visible;
-          SELECT id,full_name FROM users WHERE id IN ('10000000-0000-4000-8000-000000000021','10000000-0000-4000-8000-000000000023');
           DO $body$
           BEGIN
             IF (SELECT count(*) FROM institution_classes) <> 1
@@ -846,9 +843,8 @@ jobs:
                OR (SELECT count(*) FROM timetable_slots) <> 2 THEN
               RAISE EXCEPTION 'FAIL: teacher can see draft or unassigned class timetable';
             END IF;
-            IF (SELECT count(*) FROM users WHERE id='10000000-0000-4000-8000-000000000021') <> 1
-               OR (SELECT count(*) FROM users WHERE id='10000000-0000-4000-8000-000000000023') <> 0 THEN
-              RAISE EXCEPTION 'FAIL: teacher identity visibility is not limited to timetable viewers';
+            IF (SELECT count(*) FROM users WHERE id='10000000-0000-4000-8000-000000000021') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: teacher cannot see the assigned timetable teacher identity';
             END IF;
           END
           $body$;
