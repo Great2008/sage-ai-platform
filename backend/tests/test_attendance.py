@@ -1,13 +1,13 @@
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import uuid4\nfrom datetime import datetime, timezone
 
 from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.api.v1.endpoints import attendance
-from app.services.sms_gateway import build_attendance_message
+from app.services.sms_gateway import build_attendance_message, estimate_sms_segments
 
 
 class AttendanceRequestTests(unittest.TestCase):
@@ -44,7 +44,28 @@ class AttendanceRequestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_attendance_message("Greenfield School", [], "arrived")
 
-    def test_qr_verification_rejects_malformed_credentials(self):
+
+    def test_family_sms_includes_each_child_local_timestamp(self):
+        message = build_attendance_message(
+            "Greenfield School",
+            ["Ada", "David"],
+            "arrived",
+            {"Ada": datetime(2026, 12, 30, 6, 42, tzinfo=timezone.utc),
+             "David": datetime(2026, 12, 30, 6, 45, tzinfo=timezone.utc)},
+            "Africa/Lagos",
+        )
+        self.assertIn("Ada - 7:42 AM", message)
+        self.assertIn("David - 7:45 AM", message)
+
+    def test_sms_segment_estimate_counts_long_messages(self):
+        self.assertEqual(estimate_sms_segments("A" * 161), 2)
+        self.assertEqual(estimate_sms_segments("A" * 71 + "😀"), 2)
+
+    def test_school_timezone_is_stored_in_settings_model(self):
+        from app.api.v1.endpoints.attendance import AttendanceSettingsRequest
+        settings = AttendanceSettingsRequest(timezone_name="Africa/Lagos")
+        self.assertEqual(settings.timezone_name, "Africa/Lagos")
+\n    def test_qr_verification_rejects_malformed_credentials(self):
         with patch("app.core.config.get_settings", return_value=SimpleNamespace(SAGE_ID_QR_SECRET="s" * 48)):
             with self.assertRaises(HTTPException) as error:
                 attendance._verify_qr("not-a-valid-token")
