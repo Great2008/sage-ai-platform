@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.institution_academics import _actor
 from app.core.security import get_authenticated_db
+from app.models.identity import User
 from app.models.institution_academics import (
     AcademicSession, AcademicTimetable, InstitutionClass,
     StudentEnrolment, TeachingAssignment, TimetableSlot,
@@ -182,9 +183,7 @@ def get_timetable(timetable_id: UUID, db: Session = Depends(get_authenticated_db
     ).all()
     slots = []
     for slot, assignment in rows:
-        teacher = db.query(__import__("app.models.identity", fromlist=["User"]).User).filter(
-            __import__("app.models.identity", fromlist=["User"]).User.id == assignment.teacher_user_id
-        ).one()
+        teacher = db.query(User).filter(User.id == assignment.teacher_user_id).one()
         slots.append(_slot_json(slot, assignment, teacher.full_name))
     return {"timetable": _timetable_json(item, len(slots)), "slots": slots}
 
