@@ -57,7 +57,9 @@ def estimate_sms_segments(message: str) -> int:
     if all(char in gsm_basic or char in gsm_extended for char in message):
         units = sum(2 if char in gsm_extended else 1 for char in message)
         return max(1, (units + 152) // 153) if units > 160 else 1
-    length = len(message)
+    # Count UTF-16 code units: supplementary-plane characters (e.g. emoji)
+    # occupy a surrogate pair and therefore consume two UCS-2 units.
+    length = len(message.encode("utf-16-be")) // 2
     return max(1, (length + 66) // 67) if length > 70 else 1
 
 
