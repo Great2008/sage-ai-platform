@@ -218,6 +218,7 @@ def record_attendance(body: AttendanceRecordRequest, db: Session = Depends(get_a
 @router.post("/attendance/scan-and-record")
 def scan_and_record_attendance(body: AttendanceScanRequest, db: Session = Depends(get_authenticated_db)):
     actor=attendance_actor(db)
+    require_attendance_card_service(db,actor.institution_id)
     card_id=_verify_qr(body.qr_token)
     card=db.execute(text("""SELECT c.auth_user_id,c.category,c.status,c.expires_at
       FROM public.reads_id_cards c WHERE c.id=:card AND c.institution_id=:school"""),
