@@ -234,7 +234,8 @@ def record_attendance(body: AttendanceRecordRequest, db: Session = Depends(get_a
     db.commit()
     return {"recorded":created,"skipped_duplicates":len(ids)-len(created),
             "sms_enabled":sms_enabled,"family_sms_notifications_created":notification_count,
-            "sms_status":"queued_for_delivery" if sms_enabled and wallet_balance > 0 else ("blocked_sms_units_exhausted" if sms_enabled else "disabled_by_school")}
+            "sms_status":("queued_for_delivery" if notification_count > 0 else "no_selected_consented_parent_recipients")
+              if sms_enabled and wallet_balance > 0 else ("blocked_sms_units_exhausted" if sms_enabled else "disabled_by_school")}
 
 
 
