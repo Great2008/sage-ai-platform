@@ -106,6 +106,20 @@ def upgrade() -> None:
             AND ga.status='active')
       );
 
+    CREATE POLICY reads_guardian_school_access_parent_self ON public.reads_guardian_school_access
+      FOR SELECT TO sage_app
+      USING (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND status='active');
+
+    CREATE POLICY sage_users_select_linked_children_by_guardian ON public.users
+      FOR SELECT TO sage_app
+      USING (EXISTS (
+        SELECT 1 FROM public.reads_guardian_school_access ga
+        WHERE ga.child_auth_user_id=users.auth_user_id
+          AND ga.guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND ga.status='active'
+      ));
+
     CREATE POLICY reads_parent_sms_consent_owner ON public.reads_parent_sms_consents
       FOR ALL TO sage_app
       USING (
