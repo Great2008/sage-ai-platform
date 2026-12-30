@@ -2,7 +2,7 @@
 import hashlib
 import hmac
 import secrets
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -117,6 +117,13 @@ def request_parent_phone_verification(body: PhoneVerificationRequest, db: Sessio
         raise HTTPException(429, "Please wait at least 60 seconds before requesting another code.")
     code = f"{secrets.randbelow(1_000_000):06d}"
     digest = otp_digest(actor.auth_user_id, body.institution_id, body.phone_number, code)
+    reference = "parent-otp:" + str(uuid4())
+    debited = db.execute(text("""
+      SELECT public.sage_debit_sms_wallet(:school,1,:reference,'Parent phone verification SMS')
+    """), {"school": body.institution_id, "reference": reference}).scalar()
+    if not debited:
+        db.rollback()
+        raise HTTPException(402, "The school's SMS units are exhausted. Ask the school to top up before verifying your number.")
     db.execute(text("""
       UPDATE public.reads_parent_sms_verifications SET expires_at=now()
       WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND verified_at IS NULL
@@ -130,11 +137,20 @@ def request_parent_phone_verification(body: PhoneVerificationRequest, db: Sessio
     db.commit()
     try:
         result = send_transactional_sms(body.phone_number, f"Your READS verification code is {code}. It expires in 5 minutes. Do not share it.")
-    except Exception:
+    except (RuntimeError, ValueError):
+        db.execute(text("SELECT public.sage_refund_parent_verification_sms(:school,:reference)"),
+                   {"school": body.institution_id, "reference": reference})
         db.execute(text("UPDATE public.reads_parent_sms_verifications SET expires_at=now() WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND phone_number=:phone AND verified_at IS NULL"), {"guardian": actor.auth_user_id, "school": body.institution_id, "phone": body.phone_number})
         db.commit()
         raise HTTPException(503, "Phone verification SMS is temporarily unavailable. Please try again later.")
+    except Exception:
+        # The provider may have accepted the SMS before a network failure; retain the charge.
+        db.execute(text("UPDATE public.reads_parent_sms_verifications SET expires_at=now() WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND phone_number=:phone AND verified_at IS NULL"), {"guardian": actor.auth_user_id, "school": body.institution_id, "phone": body.phone_number})
+        db.commit()
+        raise HTTPException(503, "Phone verification result is uncertain. Wait before requesting another code.")
     if not result.accepted:
+        db.execute(text("SELECT public.sage_refund_parent_verification_sms(:school,:reference)"),
+                   {"school": body.institution_id, "reference": reference})
         db.execute(text("UPDATE public.reads_parent_sms_verifications SET expires_at=now() WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND phone_number=:phone AND verified_at IS NULL"), {"guardian": actor.auth_user_id, "school": body.institution_id, "phone": body.phone_number})
         db.commit()
         raise HTTPException(502, "The SMS provider did not accept the verification message.")
