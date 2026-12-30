@@ -6,7 +6,7 @@ import { getAuthenticatedProfile, sageApiFetch } from "@/lib/api";
 import { getInstitutionMembers, type InstitutionMember } from "@/lib/institution-academics";
 import { CreditCard, RefreshCw, ShieldCheck } from "lucide-react";
 
-type Card = { id:string; auth_user_id:string; category:string; card_number:string; status:string; issued_at:string; expires_at:string|null; reads_user_id:string|null; full_name:string; institution_name:string; qr_svg_data_uri:string|null };
+type Card = { id:string; auth_user_id:string; category:string; card_number:string; status:string; issued_at:string; expires_at:string|null; reads_user_id:string|null; full_name:string; institution_name:string };
 type Service = { service_code:string; audience:string; enabled:boolean; policy:Record<string,unknown> };
 type CollectorRequest = {id:string;child_name:string|null;collector_name:string|null;valid_from:string;valid_until:string;max_uses:number;uses:number;status:string};
 type TemporaryStaffCredential = {id:string;subject_name:string;valid_from:string;valid_until:string;max_uses:number|null;uses:number;status:string;permissions:{services?:string[]};created_at:string};
@@ -21,7 +21,7 @@ export default function IdCardsPage() {
   const [students,setStudents]=useState<InstitutionMember[]>([]);
   const [staff,setStaff]=useState<InstitutionMember[]>([]);
   const [cards,setCards]=useState<Card[]>([]);
-  const [printingCard,setPrintingCard]=useState<Card|null>(null);
+  const [printingCard,setPrintingCard]=useState<(Card&{qr_svg_data_uri:string})|null>(null);
   const [services,setServices]=useState<Service[]>([]);
   const [collectorRequests,setCollectorRequests]=useState<CollectorRequest[]>([]);
   const [temporaryCredentials,setTemporaryCredentials]=useState<TemporaryStaffCredential[]>([]);
@@ -72,10 +72,14 @@ export default function IdCardsPage() {
     } catch(e){setError(e instanceof Error?e.message:"Could not issue card.");}
     finally{setBusy(false);}
   }
-  function printCard(card:Card){
-    if(!card.qr_svg_data_uri){setError("QR artwork is unavailable. Check the READS QR signing secret.");return;}
-    setPrintingCard(card);
-    window.setTimeout(()=>window.print(),150);
+  async function printCard(card:Card){
+    setBusy(true);setError("");
+    try{
+      const printData=await sageApiFetch<Card&{qr_svg_data_uri:string}>("/api/v1/identity/cards/"+card.id+"/print-data");
+      setPrintingCard(printData);
+      window.setTimeout(()=>window.print(),150);
+    }catch(e){setError(e instanceof Error?e.message:"Could not prepare this ID card for printing.");}
+    finally{setBusy(false);}
   }
 
   async function changeStatus(card:Card,status:"active"|"suspended"|"revoked"){
@@ -230,7 +234,7 @@ export default function IdCardsPage() {
           <h2 style={heading}>Issued school cards ({cards.length})</h2>
           {cards.length===0?<p style={muted}>No cards have been issued yet.</p>:cards.map(card=><article key={card.id} style={cardRow}>
             <div><strong style={{color:"#30243b"}}>{card.full_name} · {card.card_number}</strong><p style={muted}>{card.reads_user_id??card.auth_user_id} · {card.category} · {card.status}</p><small style={{color:"#777"}}>Issued {new Date(card.issued_at).toLocaleDateString()}</small></div>
-            <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>{card.status==="active"&&<button type="button" disabled={busy||!card.qr_svg_data_uri} style={secondary} onClick={()=>printCard(card)}>Print card</button>}{card.status!=="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void changeStatus(card,"active")}>Reactivate</button>}{card.status==="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void changeStatus(card,"suspended")}>Suspend</button>}{card.status!=="revoked"&&<button type="button" disabled={busy} style={danger} onClick={()=>void changeStatus(card,"revoked")}>Revoke</button>}</div>
+            <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>{card.status==="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void printCard(card)}>Print card</button>}{card.status!=="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void changeStatus(card,"active")}>Reactivate</button>}{card.status==="active"&&<button type="button" disabled={busy} style={secondary} onClick={()=>void changeStatus(card,"suspended")}>Suspend</button>}{card.status!=="revoked"&&<button type="button" disabled={busy} style={danger} onClick={()=>void changeStatus(card,"revoked")}>Revoke</button>}</div>
           </article>)}
         </section>
       </>}
