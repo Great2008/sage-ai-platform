@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     AFRICASTALKING_API_KEY: str | None = None
     AFRICASTALKING_SENDER_ID: str | None = None
     AFRICASTALKING_BASE_URL: str = "https://api.africastalking.com/version1/messaging"
+    # Protects the internal Vercel Cron dispatcher; keep this separate from provider credentials.
+    SAGE_SMS_DISPATCH_SECRET: str | None = None
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     model_config = SettingsConfigDict(
