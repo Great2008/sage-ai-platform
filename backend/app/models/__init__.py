@@ -13,5 +13,5 @@ __all__ = [
     "AssessmentReviewEvent", "StudySession", "Lesson", "LessonVersion",
     "LessonReviewEvent", "LessonProgress", "LessonAccessGrant",
     "AcademicSession", "InstitutionClass", "StudentEnrolment",
-    "StudentEnrolmentEvent", "TeachingAssignment", "InstitutionAdminProvisioningEvent",
+    "StudentEnrolmentEvent", "TeachingAssignment", "InstitutionAdminProvisioningEvent", "ClassLessonAssignment",
 ]
