@@ -47,6 +47,7 @@ export default function AttendancePage(){
       const members=result.students.length?result.students:[student];
       setFamily(members);
       setSelected([student.auth_user_id]);
+      setSource("manual");
       if(members.length>1)setNotice("This student belongs to a family with "+members.length+" enrolled children at this school. Select the other children who are also arriving or leaving.");
     }catch(e){setError(e instanceof Error?e.message:"Could not load this student's family.");}
   }
@@ -83,7 +84,7 @@ export default function AttendancePage(){
       });
       setNotice(result.recorded.length+" student attendance event(s) recorded."+(result.skipped_duplicates?" "+result.skipped_duplicates+" duplicate event(s) skipped.":""));
       setSmsStatus(result.sms_enabled?"SMS is enabled. Notification records were created, but delivery awaits parent mobile contact details and an SMS gateway connection.":"Parent SMS is switched off for this event by the school.");
-      setFamily([]);setSelected([]);await load();
+      setFamily([]);setSelected([]);setSource("manual");await load();
     }catch(e){setError(e instanceof Error?e.message:"Could not record attendance.");}
     finally{setBusy(false);}
   }
