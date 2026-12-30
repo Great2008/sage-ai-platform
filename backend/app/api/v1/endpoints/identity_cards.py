@@ -1,8 +1,9 @@
 import base64, binascii, hashlib, hmac, json, secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.core.config import get_settings
@@ -77,6 +78,25 @@ class ConfirmPickupRequest(BaseModel):
     authorization_id: UUID | None = None
     challenge_id: UUID
     confirmed: bool
+
+
+class SchoolCardBrandingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    logo_url: str | None = Field(default=None, max_length=500)
+    primary_color: str = Field(default="#593D72", pattern=r"^#[0-9A-Fa-f]{6}$")
+    accent_color: str = Field(default="#B8A5C9", pattern=r"^#[0-9A-Fa-f]{6}$")
+    show_reads_user_id: bool = True
+    show_card_number: bool = True
+    show_expiry: bool = True
+
+    @field_validator("logo_url")
+    @classmethod
+    def validate_logo_url(cls, value):
+        if value is not None:
+            parsed = urlsplit(value)
+            if parsed.scheme != "https" or not parsed.netloc or any(ch.isspace() for ch in value):
+                raise ValueError("Logo URL must be a valid HTTPS address.")
+        return value
 
 
 class StatusRequest(BaseModel):
@@ -249,6 +269,35 @@ def school_cards(db: Session = Depends(get_authenticated_db)):
       WHERE c.institution_id=:school ORDER BY c.issued_at DESC"""),
       {"school":admin.institution_id}).mappings().all()
     return {"cards":[{**dict(row),"id":str(row["id"]),"auth_user_id":str(row["auth_user_id"])} for row in rows]}
+
+
+@router.get("/identity/card-branding")
+def get_school_card_branding(db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    row=db.execute(text("""SELECT logo_url,primary_color,accent_color,show_reads_user_id,
+        show_card_number,show_expiry FROM public.reads_school_card_branding
+      WHERE institution_id=:school"""), {"school":admin.institution_id}).mappings().first()
+    return dict(row) if row else {
+        "logo_url":None,"primary_color":"#593D72","accent_color":"#B8A5C9",
+        "show_reads_user_id":True,"show_card_number":True,"show_expiry":True,
+    }
+
+
+@router.put("/identity/card-branding")
+def update_school_card_branding(body: SchoolCardBrandingRequest, db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    db.execute(text("""INSERT INTO public.reads_school_card_branding
+      (institution_id,logo_url,primary_color,accent_color,show_reads_user_id,show_card_number,show_expiry,updated_by)
+      VALUES(:school,:logo,:primary,:accent,:show_user,:show_number,:show_expiry,:actor)
+      ON CONFLICT(institution_id) DO UPDATE SET logo_url=EXCLUDED.logo_url,
+        primary_color=EXCLUDED.primary_color,accent_color=EXCLUDED.accent_color,
+        show_reads_user_id=EXCLUDED.show_reads_user_id,show_card_number=EXCLUDED.show_card_number,
+        show_expiry=EXCLUDED.show_expiry,updated_by=EXCLUDED.updated_by,updated_at=now()"""),
+      {"school":admin.institution_id,"logo":body.logo_url,"primary":body.primary_color,
+       "accent":body.accent_color,"show_user":body.show_reads_user_id,
+       "show_number":body.show_card_number,"show_expiry":body.show_expiry,"actor":admin.auth_user_id})
+    db.commit()
+    return body.model_dump()
 
 
 @router.get("/identity/cards/{card_id}/print-data")
