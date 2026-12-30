@@ -10,3 +10,5 @@ python-multipart
 pypdf
 PyJWT[crypto]
 httpx
+
+qrcode>=8.0,<9
