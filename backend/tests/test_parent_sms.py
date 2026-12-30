@@ -1,6 +1,8 @@
 import unittest
 from uuid import uuid4
 from pydantic import ValidationError
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from app.api.v1.endpoints.parent_sms import (
     PhoneVerificationRequest, PhoneVerificationConfirm, ParentSmsPreferences
@@ -18,6 +20,18 @@ class ParentSmsConsentRequestTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             PhoneVerificationConfirm(institution_id=uuid4(), phone_number="+2348031234567",
                                      code="12345", arrival=True)
+
+    def test_otp_digest_is_peppered_and_deterministic(self):
+        from app.api.v1.endpoints.parent_sms import otp_digest
+        guardian, school = uuid4(), uuid4()
+        with patch("app.api.v1.endpoints.parent_sms.get_settings",
+                   return_value=SimpleNamespace(SAGE_ID_QR_SECRET="s" * 48)):
+            first = otp_digest(guardian, school, "+2348031234567", "123456")
+            second = otp_digest(guardian, school, "+2348031234567", "123456")
+            other = otp_digest(guardian, school, "+2348031234567", "654321")
+        self.assertEqual(first, second)
+        self.assertNotEqual(first, other)
+        self.assertEqual(len(first), 64)
 
     def test_withdrawal_requires_explicit_event_selection(self):
         request = ParentSmsPreferences(institution_id=uuid4(), arrival=True, departure=False)
