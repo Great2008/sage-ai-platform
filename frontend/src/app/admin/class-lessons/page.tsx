@@ -22,6 +22,7 @@ export default function ClassLessonsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -116,11 +117,23 @@ export default function ClassLessonsPage() {
             <div style={{ overflowX: "auto", marginTop: 18 }}>
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 650 }}>
                 <thead><tr>{["Student", "Assigned", "Started", "Completed", "Last activity"].map((label) => <th key={label} style={th}>{label}</th>)}</tr></thead>
-                <tbody>{activity.students.map((student) => <tr key={student.student_id}>
-                  <td style={td}><b>{student.student_name}</b></td><td style={td}>{student.assigned_lessons}</td>
-                  <td style={td}>{student.started_lessons}</td><td style={td}>{student.completed_lessons}</td>
-                  <td style={td}>{student.last_activity_at ? new Date(student.last_activity_at).toLocaleString() : "—"}</td>
-                </tr>)}
+                <tbody>{activity.students.map((student) => <>
+                  <tr key={student.student_id}>
+                    <td style={td}><button type="button" aria-expanded={expandedStudentId === student.student_id} onClick={() => setExpandedStudentId((current) => current === student.student_id ? null : student.student_id)} style={studentButton}>{expandedStudentId === student.student_id ? "Hide" : "View"} · <b>{student.student_name}</b></button></td>
+                    <td style={td}>{student.assigned_lessons}</td>
+                    <td style={td}>{student.started_lessons}</td>
+                    <td style={td}>{student.completed_lessons}</td>
+                    <td style={td}>{student.last_activity_at ? new Date(student.last_activity_at).toLocaleString() : "—"}</td>
+                  </tr>
+                  {expandedStudentId === student.student_id && <tr key={student.student_id + "-lessons"}><td colSpan={5} style={{ ...td, background: "#faf8fc" }}>
+                    <strong style={{ color: "#30243b" }}>Assigned lesson progress</strong>
+                    {student.lessons.length ? <div style={{ display: "grid", gap: 8, marginTop: 10 }}>{student.lessons.map((lesson) => <div key={lesson.assignment_id} style={studentLessonRow}>
+                      <span style={{ color: "#342a3d", fontWeight: 600 }}>{lesson.title}</span>
+                      <span style={{ color: lesson.status === "completed" ? "#176b40" : lesson.status === "in_progress" ? "#805b19" : "#6b6472", fontWeight: 700, fontSize: 12 }}>{lesson.status === "not_started" ? "Not started" : lesson.status === "in_progress" ? "In progress" : "Completed"}</span>
+                      <small style={{ color: "#6b6472" }}>{lesson.last_activity_at ? new Date(lesson.last_activity_at).toLocaleString() : "No activity yet"}</small>
+                    </div>)}</div> : <p style={muted}>No lessons are currently assigned.</p>}
+                  </td></tr>}
+                </>) )}
                 {activity.students.length === 0 && <tr><td colSpan={5} style={td}>No active students are enrolled in this class.</td></tr>}</tbody>
               </table>
             </div>
@@ -151,4 +164,6 @@ const noticeStyle: React.CSSProperties = { background: "#edf7f0", color: "#176b4
 const metrics: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10 };
 const metric: React.CSSProperties = { background: "#faf8fc", border: "1px solid #eee9f2", borderRadius: 10, padding: 13, display: "flex", flexDirection: "column", gap: 7, color: "#6b6472", fontSize: 12 };
 const th: React.CSSProperties = { textAlign: "left", borderBottom: "1px solid #e8e2ee", padding: "10px 8px", color: "#655b70", fontSize: 12 };
+const studentButton: React.CSSProperties = { border: 0, padding: 0, background: "transparent", color: "#4b267d", cursor: "pointer", textAlign: "left", font: "inherit" };
+const studentLessonRow: React.CSSProperties = { display: "grid", gridTemplateColumns: "minmax(140px,1fr) auto minmax(120px,auto)", gap: 12, alignItems: "center", borderTop: "1px solid #e8e2ee", padding: "9px 0" };
 const td: React.CSSProperties = { borderBottom: "1px solid #eeeaf1", padding: "12px 8px", color: "#342a3d", fontSize: 13 };
