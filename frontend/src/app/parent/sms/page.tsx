@@ -6,11 +6,13 @@ import { sageApiFetch } from "@/lib/api";
 
 type School={institution_id:string;name:string;child_count:number};
 type Preference={child_auth_user_id:string;full_name:string;phone_number:string;event_type:"arrived"|"departed";consented_at:string;withdrawn_at:string|null;enabled:boolean};
+type Child={auth_user_id:string;full_name:string};
 
 export default function ParentSmsPage(){
   const [schools,setSchools]=useState<School[]>([]);
   const [schoolId,setSchoolId]=useState("");
   const [preferences,setPreferences]=useState<Preference[]>([]);
+  const [children,setChildren]=useState<Child[]>([]);
   const [phone,setPhone]=useState("");
   const [code,setCode]=useState("");
   const [arrival,setArrival]=useState(true);
@@ -30,8 +32,8 @@ export default function ParentSmsPage(){
   const loadPreferences=useCallback(async(id:string)=>{
     if(!id)return;
     try{
-      const result=await sageApiFetch<{preferences:Preference[]}>("/api/v1/parent/sms-preferences?institution_id="+encodeURIComponent(id));
-      setPreferences(result.preferences);
+      const result=await sageApiFetch<{preferences:Preference[];children:Child[]}>("/api/v1/parent/sms-preferences?institution_id="+encodeURIComponent(id));
+      setPreferences(result.preferences);setChildren(result.children);
     }catch(e){setError(e instanceof Error?e.message:"Could not load SMS preferences.");}
   },[]);
   useEffect(()=>{void loadSchools();},[loadSchools]);
@@ -96,6 +98,8 @@ export default function ParentSmsPage(){
         </>}
       </section>}
       {selectedSchool&&<section style={panel}>
+        <h2 style={heading}>Your linked children</h2>
+        {children.map(child=><p key={child.auth_user_id} style={muted}>{child.full_name}</p>)}
         <h2 style={heading}>Current preferences</h2>
         {preferences.length?preferences.map(item=><div key={item.child_auth_user_id+item.event_type} style={row}>
           <div><strong style={{color:"#30243b"}}>{item.full_name}</strong><p style={muted}>{item.event_type==="arrived"?"Arrival SMS":"Departure SMS"} · {item.phone_number}</p></div>
