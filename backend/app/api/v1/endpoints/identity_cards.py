@@ -255,7 +255,8 @@ def digital_cards(db: Session = Depends(get_authenticated_db)):
 @router.post("/identity/cards",status_code=status.HTTP_201_CREATED)
 def issue_card(body: IssueCardRequest, db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
-    target=db.query(User).filter(User.id==body.user_id,User.institution_id==admin.institution_id,User.role==('teacher' if body.category=='staff' else body.category),User.is_active.is_(True)).one_or_none()
+    allowed_roles = ("teacher","institution_admin") if body.category=="staff" else (body.category,)
+    target=db.query(User).filter(User.id==body.user_id,User.institution_id==admin.institution_id,User.role.in_(allowed_roles),User.is_active.is_(True)).one_or_none()
     if not target: raise HTTPException(404,"Active student or staff account not found in this school.")
     if body.expires_at and body.expires_at<=datetime.now(timezone.utc): raise HTTPException(422,"Expiry must be in the future.")
     identity=ensure_identity(db,target.auth_user_id)
