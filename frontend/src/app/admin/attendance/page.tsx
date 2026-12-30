@@ -182,8 +182,8 @@ export default function AttendancePage(){
           <strong style={{color:"#30243b"}}>{item.child_name} - {item.guardian_name}</strong>
           <span style={muted}>{item.event_type==="arrived"?"Arrival notification":"Departure notification"}</span>
           <input style={input} aria-label={"Mobile number for "+item.guardian_name} placeholder="+2348012345678" defaultValue={item.phone_number||""} onBlur={e=>{if(e.target.value.trim())void saveRecipient(item,{phone_number:e.target.value.trim()});}}/>
-          <label style={checks}><input type="checkbox" checked={item.enabled} disabled={busy} onChange={e=>void saveRecipient(item,{enabled:e.target.checked})}/> Send this notification</label>
-          <label style={checks}><input type="checkbox" checked={item.consent_confirmed} disabled={busy} onChange={e=>void saveRecipient(item,{consent_confirmed:e.target.checked})}/> Parent consent confirmed</label>
+          <label style={checks}><input type="checkbox" checked={item.enabled} disabled={busy||!item.phone_number} onChange={e=>void saveRecipient(item,{enabled:e.target.checked})}/> Send this notification</label>
+          <label style={checks}><input type="checkbox" checked={item.consent_confirmed} disabled={busy||!item.phone_number} onChange={e=>void saveRecipient(item,{consent_confirmed:e.target.checked})}/> Parent consent confirmed</label>
         </div>):<p style={muted}>No active parent-school links were found for this school.</p>}
       </section>}
 
