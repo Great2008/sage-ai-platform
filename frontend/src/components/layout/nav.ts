@@ -1,5 +1,5 @@
 import {
-  Building2, ClipboardCheck, CreditCard, FilePenLine, LayoutDashboard, School, Settings, ShieldCheck, Users, ClipboardList, Bell, ChartNoAxesCombined,
+  Building2, ClipboardCheck, CreditCard, FilePenLine, LayoutDashboard, School, Settings, ShieldCheck, Users, ClipboardList, Bell, BarChart3,
   type LucideIcon,
 } from "lucide-react";
 
@@ -12,7 +12,7 @@ const ID_CARDS: NavItem = { href: "/admin/id-cards", label: "ID Cards & Access",
 const ATTENDANCE: NavItem = { href: "/admin/attendance", label: "Attendance", hint: "Record student arrival and departure", Icon: ClipboardList };
 const STUDENTS: NavItem = { href: "/admin/students", label: "Students", hint: "List, requests and school code", Icon: Users };
 const CLASSES: NavItem = { href: "/admin/academic", label: "Classes", hint: "Sessions, classes and teachers", Icon: School };
-const REPORTS: NavItem = { href: "/admin/reports", label: "Learning reports", hint: "Class participation and progress summaries", Icon: ChartNoAxesCombined };
+const REPORTS: NavItem = { href: "/admin/reports", label: "Learning reports", hint: "Class participation and progress summaries", Icon: BarChart3 };
 const STUDIO: NavItem = { href: "/teacher/content", label: "Content Studio", hint: "Write and submit lessons", Icon: FilePenLine };
 const LESSON_REVIEW: NavItem = { href: "/admin/lesson-review", label: "Lesson Review", hint: "Approve lessons", Icon: ClipboardCheck };
 const INSTITUTION: NavItem = { href: "/admin/institutions", label: "My school", hint: "Registration and status", Icon: Building2 };
