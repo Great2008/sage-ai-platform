@@ -24,7 +24,7 @@ export default function IdCardsPage() {
   const [staff,setStaff]=useState<InstitutionMember[]>([]);
   const [cards,setCards]=useState<Card[]>([]);
   const [printingCard,setPrintingCard]=useState<PrintableCard|null>(null);
-  const [branding,setBranding]=useState<Branding>({logo_url:null,primary_color:"var(--reads-primary, #593D72)",accent_color:"var(--reads-accent, #B8A5C9)",show_reads_user_id:true,show_card_number:true,show_expiry:true});
+  const [branding,setBranding]=useState<Branding>({display_name:null,logo_url:null,primary_color:"#593D72",accent_color:"#B8A5C9",show_reads_user_id:true,show_card_number:true,show_expiry:true});
   const [services,setServices]=useState<Service[]>([]);
   const [collectorRequests,setCollectorRequests]=useState<CollectorRequest[]>([]);
   const [temporaryCredentials,setTemporaryCredentials]=useState<TemporaryStaffCredential[]>([]);
