@@ -69,3 +69,20 @@
 - Parent identity and family-card provisioning now depends on a signed SAGE–KNOVA guardian sync and active school-link records. A parent is not granted school access solely because a family card exists.
 - KNOVA holds verified guardian relationships in `guardian_links` and consent records. Those records, not client input or SAGE's legacy guardian name/phone fields, must drive parent-child permissions.
 - The SAGE branch for this work is `feat/identity-id-cards-access`. It remains an unmerged pull request; production migrations and deployment have not been run.
+
+
+## Student arrival, departure and parent SMS
+
+### Implemented in the current SAGE branch
+- Staff attendance dashboard with student search by name or READS User ID.
+- Student QR credential verification for arrival/departure.
+- Family lookup through verified guardian-to-child school links. Staff see the siblings enrolled in that school and explicitly select each child whose arrival or departure is being recorded.
+- Individual, timestamped attendance events with the staff actor, source (manual or ID card) and a family batch reference.
+- Independent school administrator switches for arrival SMS and departure SMS.
+- A tenant-scoped SMS notification outbox, with one notification record per verified guardian and child attendance event.
+
+### Delivery still outstanding
+- The outbox currently records notifications as awaiting contact. SAGE does not yet have a verified parent mobile-number sync path or a configured SMS gateway/dispatcher. Therefore, switching SMS on currently records the notification intent but does not deliver a text message. Provider integration, delivery retries, opt-out/consent handling and delivery receipts must be completed and tested before this feature is represented as live.
+- QR credential verification accepts a scanner-provided QR payload. A built-in camera scanning interface and print-ready QR card rendering are separate remaining tasks.
+
+The attendance dashboard and API are in the draft development branch; they are not merged or deployed.
