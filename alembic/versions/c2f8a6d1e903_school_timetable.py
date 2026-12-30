@@ -109,6 +109,18 @@ def upgrade() -> None:
     REVOKE ALL ON FUNCTION public.sage_can_view_timetable_teacher(uuid) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION public.sage_can_view_timetable_teacher(uuid) TO sage_app;
 
+    CREATE POLICY sage_teaching_assignments_select_timetable
+      ON public.teaching_assignments FOR SELECT TO sage_app
+      USING (
+        public.sage_can_view_timetable(institution_id,class_id)
+        AND EXISTS (
+          SELECT 1 FROM public.academic_timetables t
+          WHERE t.institution_id=teaching_assignments.institution_id
+            AND t.class_id=teaching_assignments.class_id
+            AND t.status='published'
+        )
+      );
+
     CREATE POLICY sage_users_select_timetable_teachers ON public.users
       FOR SELECT TO sage_app
       USING (public.sage_can_view_timetable_teacher(id));
@@ -227,6 +239,7 @@ def downgrade() -> None:
     DROP POLICY IF EXISTS timetable_slots_insert ON public.timetable_slots;
     DROP POLICY IF EXISTS timetable_slots_select ON public.timetable_slots;
     DROP POLICY IF EXISTS sage_users_select_timetable_teachers ON public.users;
+    DROP POLICY IF EXISTS sage_teaching_assignments_select_timetable ON public.teaching_assignments;
     DROP FUNCTION IF EXISTS public.sage_can_view_timetable_teacher(uuid);
     DROP POLICY IF EXISTS academic_timetables_delete ON public.academic_timetables;
     DROP POLICY IF EXISTS academic_timetables_update ON public.academic_timetables;
