@@ -34,6 +34,20 @@ class PhoneVerificationConfirm(BaseModel):
     departure: bool = False
 
 
+class ParentCollectorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    institution_id: UUID
+    child_auth_user_id: UUID
+    collector_reads_user_id: str = Field(pattern=r"^RDS-[A-F0-9]{10}$")
+    valid_until: datetime
+    max_uses: int = Field(default=1, ge=1, le=20)
+
+
+class ParentCollectorRevokeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    institution_id: UUID
+
+
 class ParentSmsPreferences(BaseModel):
     model_config = ConfigDict(extra="forbid")
     institution_id: UUID
@@ -85,6 +99,79 @@ def get_parent_sms_schools(db: Session = Depends(get_authenticated_db)):
     rows = db.execute(text("SELECT * FROM public.sage_parent_sms_schools()")).mappings().all()
     return {"schools": [{"institution_id": str(row["institution_id"]),
                          "name": row["school_name"], "child_count": row["child_count"]} for row in rows]}
+
+
+@router.get("/parent/collector-options")
+def get_parent_collector_options(institution_id: UUID, db: Session = Depends(get_authenticated_db)):
+    actor = guardian_actor(db)
+    children = require_active_family(db, actor.auth_user_id, institution_id)
+    rows = db.execute(text("SELECT child_auth_user_id,child_name FROM public.sage_parent_sms_children(:school)"),
+                      {"school": institution_id}).mappings().all()
+    return {"children": [{"auth_user_id": str(row["child_auth_user_id"]), "full_name": row["child_name"]}
+                         for row in rows]}
+
+
+@router.get("/parent/collectors")
+def list_parent_collectors(institution_id: UUID, db: Session = Depends(get_authenticated_db)):
+    actor = guardian_actor(db)
+    require_active_family(db, actor.auth_user_id, institution_id)
+    rows = db.execute(text("SELECT * FROM public.sage_parent_list_collectors(:school)"),
+                      {"school": institution_id}).mappings().all()
+    return {"authorisations": [{**dict(row), "authorization_id": str(row["authorization_id"]),
+        "child_auth_user_id": str(row["child_auth_user_id"])} for row in rows]}
+
+
+@router.post("/parent/collectors")
+def request_parent_collector(body: ParentCollectorRequest, db: Session = Depends(get_authenticated_db)):
+    actor = guardian_actor(db)
+    if body.valid_until.tzinfo is None:
+        raise HTTPException(422, "Choose a timezone-aware expiry date.")
+    link_ref = db.execute(text("""
+      SELECT knova_link_ref FROM public.reads_guardian_school_access
+      WHERE guardian_auth_user_id=:guardian AND child_auth_user_id=:child
+        AND institution_id=:school AND status='active'
+    """), {"guardian": actor.auth_user_id, "child": body.child_auth_user_id,
+           "school": body.institution_id}).scalar()
+    if not link_ref:
+        raise HTTPException(404, "This child is not actively linked to your READS account at the selected school.")
+    raw_credential = secrets.token_urlsafe(32)
+    credential_hash = hashlib.sha256(raw_credential.encode()).hexdigest()
+    valid_from = datetime.now(timezone.utc)
+    try:
+        result = db.execute(text("""
+          SELECT * FROM public.sage_request_guardian_collector(
+            :guardian,:child,:school_link,:collector,:credential_hash,
+            :valid_from,:valid_until,:max_uses
+          )
+        """), {"guardian": actor.auth_user_id, "child": body.child_auth_user_id,
+               "school_link": link_ref, "collector": body.collector_reads_user_id,
+               "credential_hash": credential_hash, "valid_from": valid_from,
+               "valid_until": body.valid_until, "max_uses": body.max_uses}).mappings().one()
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        code = getattr(getattr(error, "orig", None), "sqlstate", None)
+        if code == "42501":
+            raise HTTPException(403, "You are not authorised for this child at the selected school.")
+        if code == "22023":
+            raise HTTPException(422, "Collector READS ID or authorisation period is invalid.")
+        raise
+    return {"requested": True, "authorization_id": str(result["out_authorization_id"]),
+            "status": "pending_school", "collector_credential": raw_credential,
+            "message": "The school must approve this temporary collector credential before it can be used. Save the credential now; it is shown only once."}
+
+
+@router.post("/parent/collectors/{authorization_id}/revoke")
+def revoke_parent_collector(authorization_id: UUID, body: ParentCollectorRevokeRequest,
+                            db: Session = Depends(get_authenticated_db)):
+    actor = guardian_actor(db)
+    require_active_family(db, actor.auth_user_id, body.institution_id)
+    revoked = db.execute(text("SELECT public.sage_parent_revoke_collector(:authorization)"),
+                         {"authorization": authorization_id}).scalar()
+    if not revoked:
+        raise HTTPException(409, "This collector authorisation is no longer pending or active.")
+    db.commit()
+    return {"revoked": True, "authorization_id": str(authorization_id)}
 
 
 @router.get("/parent/sms-preferences")
