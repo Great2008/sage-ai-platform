@@ -80,6 +80,11 @@ def upgrade() -> None:
       AFTER INSERT OR UPDATE OF institution_id,role,is_active ON public.users
       FOR EACH ROW EXECUTE FUNCTION public.sage_auto_issue_school_identity_card();
 
+    -- Backfill existing active students, teachers and school administrators.
+    UPDATE public.users SET is_active=is_active
+      WHERE is_active=true AND institution_id IS NOT NULL
+        AND role IN ('student','teacher','institution_admin');
+
     -- Permanent school administrators are also staff-card holders.
     """)
 
