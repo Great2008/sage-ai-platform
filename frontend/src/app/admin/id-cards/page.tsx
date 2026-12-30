@@ -48,7 +48,7 @@ export default function IdCardsPage() {
   const load=useCallback(async()=>{
     setError("");
     try {
-      const [profile,studentResult,staffResult,cardResult,serviceResult,collectorResult,tempResult]=await Promise.all([
+      const [profile,studentResult,staffResult,cardResult,serviceResult,collectorResult,tempResult,brandingResult]=await Promise.all([
         getAuthenticatedProfile(),getInstitutionMembers("student"),getInstitutionMembers("teacher"),
         sageApiFetch<{cards:Card[]}>("/api/v1/identity/cards"),
         sageApiFetch<{services:Service[]}>("/api/v1/identity/services"),
