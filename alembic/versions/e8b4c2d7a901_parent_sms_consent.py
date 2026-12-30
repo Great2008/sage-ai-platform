@@ -44,15 +44,64 @@ def upgrade() -> None:
     CREATE INDEX reads_parent_sms_consents_guardian
       ON public.reads_parent_sms_consents(guardian_auth_user_id,institution_id);
 
+    CREATE TABLE public.reads_parent_sms_consent_events (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      guardian_auth_user_id uuid NOT NULL,
+      child_auth_user_id uuid NOT NULL,
+      institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
+      event_type varchar(16) NOT NULL CHECK (event_type IN ('arrived','departed')),
+      action varchar(24) NOT NULL CHECK (action IN ('consented','withdrawn','phone_changed')),
+      phone_suffix char(4) NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX reads_parent_sms_consent_events_lookup
+      ON public.reads_parent_sms_consent_events(guardian_auth_user_id,institution_id,created_at DESC);
+
     GRANT SELECT, INSERT, UPDATE ON public.reads_parent_sms_verifications TO sage_app;
     GRANT SELECT, INSERT, UPDATE ON public.reads_parent_sms_consents TO sage_app;
+    GRANT SELECT, INSERT ON public.reads_parent_sms_consent_events TO sage_app;
+    GRANT SELECT, INSERT, UPDATE ON public.reads_school_sms_recipients TO sage_app;
     ALTER TABLE public.reads_parent_sms_verifications ENABLE ROW LEVEL SECURITY;
     ALTER TABLE public.reads_parent_sms_consents ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.reads_parent_sms_consent_events ENABLE ROW LEVEL SECURITY;
 
     CREATE POLICY reads_parent_sms_verification_owner ON public.reads_parent_sms_verifications
       FOR ALL TO sage_app
       USING (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true))
       WITH CHECK (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true));
+
+    CREATE POLICY reads_parent_sms_consent_events_owner ON public.reads_parent_sms_consent_events
+      FOR SELECT TO sage_app
+      USING (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true));
+    CREATE POLICY reads_parent_sms_consent_events_insert ON public.reads_parent_sms_consent_events
+      FOR INSERT TO sage_app
+      WITH CHECK (
+        guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND EXISTS (SELECT 1 FROM public.reads_guardian_school_access ga
+          WHERE ga.guardian_auth_user_id=reads_parent_sms_consent_events.guardian_auth_user_id
+            AND ga.child_auth_user_id=reads_parent_sms_consent_events.child_auth_user_id
+            AND ga.institution_id=reads_parent_sms_consent_events.institution_id
+            AND ga.status='active')
+      );
+
+    CREATE POLICY reads_parent_sms_recipients_owner ON public.reads_school_sms_recipients
+      FOR ALL TO sage_app
+      USING (
+        guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND EXISTS (SELECT 1 FROM public.reads_guardian_school_access ga
+          WHERE ga.guardian_auth_user_id=reads_school_sms_recipients.guardian_auth_user_id
+            AND ga.child_auth_user_id=reads_school_sms_recipients.child_auth_user_id
+            AND ga.institution_id=reads_school_sms_recipients.institution_id
+            AND ga.status='active')
+      )
+      WITH CHECK (
+        guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND EXISTS (SELECT 1 FROM public.reads_guardian_school_access ga
+          WHERE ga.guardian_auth_user_id=reads_school_sms_recipients.guardian_auth_user_id
+            AND ga.child_auth_user_id=reads_school_sms_recipients.child_auth_user_id
+            AND ga.institution_id=reads_school_sms_recipients.institution_id
+            AND ga.status='active')
+      );
 
     CREATE POLICY reads_parent_sms_consent_owner ON public.reads_parent_sms_consents
       FOR ALL TO sage_app
@@ -77,6 +126,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("""
+    DROP TABLE IF EXISTS public.reads_parent_sms_consent_events;
     DROP TABLE IF EXISTS public.reads_parent_sms_consents;
     DROP TABLE IF EXISTS public.reads_parent_sms_verifications;
     """)
