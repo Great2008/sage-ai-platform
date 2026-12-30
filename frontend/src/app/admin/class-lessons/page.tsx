@@ -1,0 +1,153 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import AppShell from "@/components/layout/AppShell";
+import { getAuthenticatedProfile, getSageLessonLibrary, type SageLesson } from "@/lib/api";
+import { getInstitutionClasses, type InstitutionClass } from "@/lib/institution-academics";
+import { assignLessonToClass, getClassAssignedLessons, getClassLearningActivity, type ClassAssignedLesson, type ClassLearningActivity } from "@/lib/class-lessons";
+import { BookOpen, RefreshCw, Users } from "lucide-react";
+
+export default function ClassLessonsPage() {
+  const [role, setRole] = useState("");
+  const [classes, setClasses] = useState<InstitutionClass[]>([]);
+  const [classId, setClassId] = useState("");
+  const [library, setLibrary] = useState<SageLesson[]>([]);
+  const [assigned, setAssigned] = useState<ClassAssignedLesson[]>([]);
+  const [activity, setActivity] = useState<ClassLearningActivity | null>(null);
+  const [lessonId, setLessonId] = useState("");
+  const [dueAt, setDueAt] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const [profile, classResult, lessonResult] = await Promise.all([getAuthenticatedProfile(), getInstitutionClasses(), getSageLessonLibrary()]);
+      if (profile.role !== "institution_admin" && profile.role !== "teacher") throw new Error("Class lesson management is available to institution administrators and teachers.");
+      setRole(profile.role ?? "");
+      setClasses(classResult.classes);
+      setLibrary(lessonResult.lessons.filter((item) => item.institution_id && item.version?.status === "published"));
+      setClassId((current) => current || classResult.classes[0]?.id || "");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not load class lessons."); }
+    finally { setLoading(false); }
+  }, []);
+
+  const loadClass = useCallback(async (id: string) => {
+    if (!id) { setAssigned([]); setActivity(null); return; }
+    try {
+      const [lessonResult, activityResult] = await Promise.all([getClassAssignedLessons(id), getClassLearningActivity(id)]);
+      setAssigned(lessonResult.lessons); setActivity(activityResult);
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not load class activity."); }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (classId) void loadClass(classId); }, [classId, loadClass]);
+
+  async function assign(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!classId || !lessonId) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await assignLessonToClass(classId, lessonId, dueAt ? new Date(dueAt).toISOString() : undefined);
+      setLessonId(""); setDueAt(""); await loadClass(classId); setNotice("Published lesson assigned to the class.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not assign this lesson."); }
+    finally { setSaving(false); }
+  }
+
+  const assignedIds = new Set(assigned.map((item) => item.lesson_id));
+  const available = library.filter((item) => !assignedIds.has(item.id));
+
+  return (
+    <AppShell title="Class Lessons">
+      <main style={{ maxWidth: 1100, margin: "0 auto", padding: "12px 0 44px" }}>
+        <header style={{ marginBottom: 22 }}>
+          <span style={{ color: "#6b4b8e", fontSize: 12, fontWeight: 800, letterSpacing: 1 }}>INSTITUTION LEARNING</span>
+          <h1 style={{ color: "#2b2035", fontSize: 29, margin: "7px 0" }}>Class lessons and activity</h1>
+          <p style={{ color: "#6b6472", margin: 0, lineHeight: 1.6 }}>Assign approved institutional lessons and review class participation. Activity is descriptive and does not change learner mastery.</p>
+        </header>
+        {error && <p role="alert" style={alert}>{error}</p>}
+        {notice && <p role="status" style={noticeStyle}>{notice}</p>}
+        <section style={panel}>
+          <label style={field}>Class
+            <select value={classId} onChange={(event) => setClassId(event.target.value)} style={input}>
+              <option value="">Select a class</option>
+              {classes.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.grade_level}{item.section ? " · " + item.section : ""}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={() => { void load(); if (classId) void loadClass(classId); }} style={secondary}><RefreshCw size={15} /> Refresh</button>
+        </section>
+        {role === "institution_admin" && classId && (
+          <form onSubmit={assign} style={{ ...panel, marginTop: 16 }}>
+            <h2 style={heading}><BookOpen size={19} /> Assign a published lesson</h2>
+            <div style={fields}>
+              <label style={field}>Institution lesson
+                <select required value={lessonId} onChange={(event) => setLessonId(event.target.value)} style={input}>
+                  <option value="">Select a lesson</option>
+                  {available.map((item) => <option key={item.id} value={item.id}>{item.title} · {item.subject}</option>)}
+                </select>
+              </label>
+              <label style={field}>Due date (optional)<input type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)} style={input} /></label>
+            </div>
+            <button type="submit" disabled={saving || !lessonId} style={primary}>{saving ? "Assigning…" : "Assign lesson"}</button>
+          </form>
+        )}
+        {classId && <>
+          <section style={{ ...panel, marginTop: 16 }}>
+            <h2 style={heading}>Assigned lessons ({assigned.length})</h2>
+            {loading ? <p>Loading…</p> : assigned.length === 0 ? <p style={muted}>No lessons have been assigned to this class.</p> : assigned.map((item) => (
+              <article key={item.id} style={lessonRow}>
+                <div><b style={{ color: "#30243b" }}>{item.title}</b><p style={muted}>{item.subject} · {item.topic} · {item.estimated_minutes} min</p></div>
+                <small style={{ color: "#6b6472" }}>{item.due_at ? `Due ${new Date(item.due_at).toLocaleString()}` : "No due date"}</small>
+              </article>
+            ))}
+          </section>
+          {activity && <section style={{ ...panel, marginTop: 16 }}>
+            <h2 style={heading}><Users size={19} /> Learning activity</h2>
+            <div style={metrics}>
+              <Metric label="Active students" value={activity.totals.active_students} />
+              <Metric label="Assigned lessons" value={activity.totals.assigned_lessons} />
+              <Metric label="Started activities" value={activity.totals.started_activities} />
+              <Metric label="Completed activities" value={activity.totals.completed_activities} />
+              <Metric label="Not started" value={activity.totals.not_started_activities} />
+            </div>
+            <div style={{ overflowX: "auto", marginTop: 18 }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 650 }}>
+                <thead><tr>{["Student", "Assigned", "Started", "Completed", "Last activity"].map((label) => <th key={label} style={th}>{label}</th>)}</tr></thead>
+                <tbody>{activity.students.map((student) => <tr key={student.student_id}>
+                  <td style={td}><b>{student.student_name}</b></td><td style={td}>{student.assigned_lessons}</td>
+                  <td style={td}>{student.started_lessons}</td><td style={td}>{student.completed_lessons}</td>
+                  <td style={td}>{student.last_activity_at ? new Date(student.last_activity_at).toLocaleString() : "—"}</td>
+                </tr>)}
+                {activity.students.length === 0 && <tr><td colSpan={5} style={td}>No active students are enrolled in this class.</td></tr>}</tbody>
+              </table>
+            </div>
+            <p style={{ ...muted, marginTop: 12 }}>Progress is based on recorded lesson activity only. It is not an assessment of mastery.</p>
+          </section>}
+        </>}
+        {!loading && classes.length === 0 && <p style={muted}>No authorised classes are available.</p>}
+      </main>
+    </AppShell>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: number }) {
+  return <article style={metric}><span>{label}</span><strong>{value}</strong></article>;
+}
+
+const panel: React.CSSProperties = { background: "#fff", border: "1px solid #e8e1ef", borderRadius: 15, padding: 20 };
+const heading: React.CSSProperties = { display: "flex", alignItems: "center", gap: 9, color: "#30243b", fontSize: 18, margin: "0 0 16px" };
+const field: React.CSSProperties = { display: "grid", gap: 6, color: "#4c4058", fontSize: 13, fontWeight: 700 };
+const fields: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginBottom: 14 };
+const input: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "11px 12px", border: "1px solid #ded6e7", borderRadius: 9, font: "inherit", background: "#fff" };
+const primary: React.CSSProperties = { border: 0, borderRadius: 9, padding: "11px 15px", background: "#4b267d", color: "#fff", fontWeight: 700, cursor: "pointer" };
+const secondary: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 7, border: "1px solid #d8cde3", borderRadius: 9, padding: "9px 12px", background: "#fff", color: "#4b267d", fontWeight: 700, cursor: "pointer" };
+const lessonRow: React.CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, borderTop: "1px solid #eee9f2", padding: "13px 0" };
+const muted: React.CSSProperties = { color: "#6b6472", margin: "4px 0", fontSize: 13 };
+const alert: React.CSSProperties = { background: "#fff0f0", color: "#a23b3b", padding: 13, borderRadius: 10 };
+const noticeStyle: React.CSSProperties = { background: "#edf7f0", color: "#176b40", padding: 13, borderRadius: 10 };
+const metrics: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10 };
+const metric: React.CSSProperties = { background: "#faf8fc", border: "1px solid #eee9f2", borderRadius: 10, padding: 13, display: "flex", flexDirection: "column", gap: 7, color: "#6b6472", fontSize: 12 };
+const th: React.CSSProperties = { textAlign: "left", borderBottom: "1px solid #e8e2ee", padding: "10px 8px", color: "#655b70", fontSize: 12 };
+const td: React.CSSProperties = { borderBottom: "1px solid #eeeaf1", padding: "12px 8px", color: "#342a3d", fontSize: 13 };
