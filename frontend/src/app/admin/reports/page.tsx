@@ -8,7 +8,6 @@ import { getInstitutionLearningReport, type InstitutionLearningReport } from "@/
 import { RefreshCw } from "lucide-react";
 
 export default function InstitutionReportsPage() {
-  const [role, setRole] = useState<string | null>(null);
   const [sessions, setSessions] = useState<AcademicSession[]>([]);
   const [classes, setClasses] = useState<InstitutionClass[]>([]);
   const [sessionId, setSessionId] = useState("");
@@ -25,7 +24,6 @@ export default function InstitutionReportsPage() {
     setError("");
     try {
       const profile = await getAuthenticatedProfile();
-      setRole(profile.role);
       if (profile.role !== "institution_admin" && profile.role !== "teacher") {
         setError("Institution reports are available to institution administrators and teachers.");
         return;
