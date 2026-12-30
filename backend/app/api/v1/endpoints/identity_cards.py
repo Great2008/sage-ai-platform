@@ -327,11 +327,17 @@ def update_school_card_branding(body: SchoolCardBrandingRequest, db: Session = D
 def school_card_print_data(card_id: UUID, db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
     row=db.execute(text("""SELECT c.id,c.auth_user_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,
-        identity.reads_user_id,owner.full_name,school.name AS institution_name
+        identity.reads_user_id,owner.full_name,COALESCE(branding.display_name,school.name) AS institution_name,
+        branding.logo_url,COALESCE(branding.primary_color,'#593D72') AS primary_color,
+        COALESCE(branding.accent_color,'#B8A5C9') AS accent_color,
+        COALESCE(branding.show_reads_user_id,true) AS show_reads_user_id,
+        COALESCE(branding.show_card_number,true) AS show_card_number,
+        COALESCE(branding.show_expiry,true) AS show_expiry
       FROM public.reads_id_cards c
       JOIN public.users owner ON owner.auth_user_id=c.auth_user_id
       JOIN public.institutions school ON school.id=c.institution_id
       LEFT JOIN public.reads_identity_credentials identity ON identity.auth_user_id=c.auth_user_id
+      LEFT JOIN public.reads_school_card_branding branding ON branding.institution_id=c.institution_id
       WHERE c.id=:card AND c.institution_id=:school AND c.status='active'
         AND (c.expires_at IS NULL OR c.expires_at>now())"""),
       {"card":card_id,"school":admin.institution_id}).mappings().first()
