@@ -112,8 +112,7 @@ def request_parent_phone_verification(body: PhoneVerificationRequest, db: Sessio
       WHERE guardian_auth_user_id=:guardian AND institution_id=:school
         AND last_sent_at>now()-interval '60 seconds'
       ORDER BY created_at DESC LIMIT 1
-    """), {"guardian": actor.auth_user_id, "school": body.institution_id,
-           "phone": body.phone_number}).scalar()
+    """), {"guardian": actor.auth_user_id, "school": body.institution_id}).scalar()
     if recent:
         raise HTTPException(429, "Please wait at least 60 seconds before requesting another code.")
     code = f"{secrets.randbelow(1_000_000):06d}"
@@ -131,8 +130,9 @@ def request_parent_phone_verification(body: PhoneVerificationRequest, db: Sessio
     db.commit()
     try:
         result = send_transactional_sms(body.phone_number, f"Your READS verification code is {code}. It expires in 5 minutes. Do not share it.")
-    except (RuntimeError, ValueError, Exception):
-        db.rollback()
+    except Exception:
+        db.execute(text("UPDATE public.reads_parent_sms_verifications SET expires_at=now() WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND phone_number=:phone AND verified_at IS NULL"), {"guardian": actor.auth_user_id, "school": body.institution_id, "phone": body.phone_number})
+        db.commit()
         raise HTTPException(503, "Phone verification SMS is temporarily unavailable. Please try again later.")
     if not result.accepted:
         db.execute(text("UPDATE public.reads_parent_sms_verifications SET expires_at=now() WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND phone_number=:phone AND verified_at IS NULL"), {"guardian": actor.auth_user_id, "school": body.institution_id, "phone": body.phone_number})
