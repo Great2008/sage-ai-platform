@@ -680,10 +680,7 @@ def browse_lesson_library(
     lessons = query.order_by(desc(Lesson.updated_at)).limit(200).all()
     result = []
     for lesson in lessons:
-        version = db.query(LessonVersion).filter(
-            LessonVersion.lesson_id == lesson.id,
-            LessonVersion.status == "published",
-        ).order_by(desc(LessonVersion.version_number)).first()
+        version = _student_can_open_lesson(db, actor, lesson)
         if version is not None:
             result.append(_serialize_lesson(lesson, version))
     return {"lessons": result}
@@ -780,6 +777,9 @@ def list_my_lesson_progress(db: Session = Depends(get_authenticated_db)):
         ).one_or_none()
         lesson = db.query(Lesson).filter(Lesson.id == version.lesson_id).one_or_none() if version else None
         if lesson is not None:
+            allowed_version = _student_can_open_lesson(db, actor, lesson)
+            if allowed_version is None or allowed_version.id != version.id:
+                continue
             result.append({
                 "lesson": _serialize_lesson(lesson, version),
                 "progress": {
