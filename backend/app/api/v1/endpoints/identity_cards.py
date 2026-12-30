@@ -82,6 +82,7 @@ class ConfirmPickupRequest(BaseModel):
 
 class SchoolCardBrandingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    display_name: str | None = Field(default=None, min_length=2, max_length=120)
     logo_url: str | None = Field(default=None, max_length=500)
     primary_color: str = Field(default="#593D72", pattern=r"^#[0-9A-Fa-f]{6}$")
     accent_color: str = Field(default="#B8A5C9", pattern=r"^#[0-9A-Fa-f]{6}$")
@@ -214,7 +215,7 @@ def identity_set_pin(body: PinRequest, db: Session = Depends(get_authenticated_d
 def digital_cards(db: Session = Depends(get_authenticated_db)):
     auth_id = UUID(str(db.info["sage_claims"]["sub"]))
     rows = db.execute(text("""SELECT c.id,c.institution_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,
-        school.name AS institution_name,owner.full_name,identity.reads_user_id,
+        COALESCE(branding.display_name,school.name) AS institution_name,owner.full_name,identity.reads_user_id,
         branding.logo_url,COALESCE(branding.primary_color,'#593D72') AS primary_color,
         COALESCE(branding.accent_color,'#B8A5C9') AS accent_color,
         COALESCE(branding.show_reads_user_id,true) AS show_reads_user_id,
@@ -267,7 +268,7 @@ def issue_card(body: IssueCardRequest, db: Session = Depends(get_authenticated_d
 def school_cards(db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
     rows=db.execute(text("""SELECT c.id,c.auth_user_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,
-        identity.reads_user_id,owner.full_name,school.name AS institution_name,
+        identity.reads_user_id,owner.full_name,COALESCE(branding.display_name,school.name) AS institution_name,
         branding.logo_url,COALESCE(branding.primary_color,'#593D72') AS primary_color,
         COALESCE(branding.accent_color,'#B8A5C9') AS accent_color,
         COALESCE(branding.show_reads_user_id,true) AS show_reads_user_id,
@@ -286,11 +287,11 @@ def school_cards(db: Session = Depends(get_authenticated_db)):
 @router.get("/identity/card-branding")
 def get_school_card_branding(db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
-    row=db.execute(text("""SELECT logo_url,primary_color,accent_color,show_reads_user_id,
+    row=db.execute(text("""SELECT display_name,logo_url,primary_color,accent_color,show_reads_user_id,
         show_card_number,show_expiry FROM public.reads_school_card_branding
       WHERE institution_id=:school"""), {"school":admin.institution_id}).mappings().first()
     return dict(row) if row else {
-        "logo_url":None,"primary_color":"#593D72","accent_color":"#B8A5C9",
+        "display_name":None,"logo_url":None,"primary_color":"#593D72","accent_color":"#B8A5C9",
         "show_reads_user_id":True,"show_card_number":True,"show_expiry":True,
     }
 
@@ -299,13 +300,13 @@ def get_school_card_branding(db: Session = Depends(get_authenticated_db)):
 def update_school_card_branding(body: SchoolCardBrandingRequest, db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
     db.execute(text("""INSERT INTO public.reads_school_card_branding
-      (institution_id,logo_url,primary_color,accent_color,show_reads_user_id,show_card_number,show_expiry,updated_by)
-      VALUES(:school,:logo,:primary,:accent,:show_user,:show_number,:show_expiry,:actor)
-      ON CONFLICT(institution_id) DO UPDATE SET logo_url=EXCLUDED.logo_url,
+      (institution_id,display_name,logo_url,primary_color,accent_color,show_reads_user_id,show_card_number,show_expiry,updated_by)
+      VALUES(:school,:display_name,:logo,:primary,:accent,:show_user,:show_number,:show_expiry,:actor)
+      ON CONFLICT(institution_id) DO UPDATE SET display_name=EXCLUDED.display_name,logo_url=EXCLUDED.logo_url,
         primary_color=EXCLUDED.primary_color,accent_color=EXCLUDED.accent_color,
         show_reads_user_id=EXCLUDED.show_reads_user_id,show_card_number=EXCLUDED.show_card_number,
         show_expiry=EXCLUDED.show_expiry,updated_by=EXCLUDED.updated_by,updated_at=now()"""),
-      {"school":admin.institution_id,"logo":body.logo_url,"primary":body.primary_color,
+      {"school":admin.institution_id,"display_name":body.display_name,"logo":body.logo_url,"primary":body.primary_color,
        "accent":body.accent_color,"show_user":body.show_reads_user_id,
        "show_number":body.show_card_number,"show_expiry":body.show_expiry,"actor":admin.auth_user_id})
     db.commit()
