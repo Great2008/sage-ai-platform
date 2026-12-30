@@ -74,5 +74,23 @@ class AttendanceRequestTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 400)
 
 
+    def test_sms_recipient_accepts_nigerian_e164_number(self):
+        from app.api.v1.endpoints.attendance import SmsRecipientRequest
+        request = SmsRecipientRequest(
+            child_auth_user_id=uuid4(), guardian_auth_user_id=uuid4(),
+            event_type="arrived", phone_number="+2348031234567",
+        )
+        self.assertEqual(request.phone_number, "+2348031234567")
+
+    def test_sms_recipient_rejects_local_or_malformed_number(self):
+        from app.api.v1.endpoints.attendance import SmsRecipientRequest
+        for phone in ("08031234567", "+234803123456", "+23480312345678"):
+            with self.subTest(phone=phone), self.assertRaises(ValidationError):
+                SmsRecipientRequest(
+                    child_auth_user_id=uuid4(), guardian_auth_user_id=uuid4(),
+                    event_type="arrived", phone_number=phone,
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
