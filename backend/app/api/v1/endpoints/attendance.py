@@ -125,6 +125,14 @@ def get_student_family(student_auth_user_id: UUID, db: Session = Depends(get_aut
     return {"students":family_students(db,actor.institution_id,student_auth_user_id)}
 
 
+def require_attendance_card_service(db: Session, school_id: UUID) -> None:
+    enabled=db.execute(text("""SELECT enabled FROM public.reads_school_service_permissions
+      WHERE institution_id=:school AND service_code='attendance' AND audience='student'"""),
+      {"school":school_id}).scalar()
+    if not enabled:
+        raise HTTPException(403,"The school has not enabled student ID-card attendance verification.")
+
+
 def _verify_qr(token: str) -> UUID:
     import base64, hashlib, hmac
     from app.core.config import get_settings
@@ -146,6 +154,7 @@ def _verify_qr(token: str) -> UUID:
 @router.post("/attendance/scan")
 def scan_student_card(body: AttendanceScanRequest, db: Session = Depends(get_authenticated_db)):
     actor=attendance_actor(db)
+    require_attendance_card_service(db,actor.institution_id)
     card_id=_verify_qr(body.qr_token)
     card=db.execute(text("""SELECT c.auth_user_id,c.category,c.status,c.expires_at,u.full_name
       FROM public.reads_id_cards c JOIN public.users u ON u.auth_user_id=c.auth_user_id
