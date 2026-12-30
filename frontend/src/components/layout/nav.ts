@@ -1,5 +1,5 @@
 import {
-  Building2, ClipboardCheck, CreditCard, FilePenLine, LayoutDashboard, School, Settings, ShieldCheck, Users, ClipboardList, Bell, BarChart3,
+  Building2, BookOpen, ClipboardCheck, CreditCard, FilePenLine, LayoutDashboard, School, Settings, ShieldCheck, Users, ClipboardList, Bell, BarChart3,
   type LucideIcon,
 } from "lucide-react";
 
@@ -13,6 +13,7 @@ const ATTENDANCE: NavItem = { href: "/admin/attendance", label: "Attendance", hi
 const STUDENTS: NavItem = { href: "/admin/students", label: "Students", hint: "List, requests and school code", Icon: Users };
 const CLASSES: NavItem = { href: "/admin/academic", label: "Classes", hint: "Sessions, classes and teachers", Icon: School };
 const REPORTS: NavItem = { href: "/admin/reports", label: "Learning reports", hint: "Class participation and progress summaries", Icon: BarChart3 };
+const CLASS_LESSONS: NavItem = { href: "/admin/class-lessons", label: "Class lessons", hint: "Assign lessons and review class activity", Icon: BookOpen };
 const STUDIO: NavItem = { href: "/teacher/content", label: "Content Studio", hint: "Write and submit lessons", Icon: FilePenLine };
 const LESSON_REVIEW: NavItem = { href: "/admin/lesson-review", label: "Lesson Review", hint: "Approve lessons", Icon: ClipboardCheck };
 const INSTITUTION: NavItem = { href: "/admin/institutions", label: "My school", hint: "Registration and status", Icon: Building2 };
@@ -24,8 +25,8 @@ const SETTINGS: NavItem = { href: "/settings", label: "Settings", hint: "Your ac
 
 export function navFor(role: string | null): NavItem[] {
   switch (role) {
-    case "institution_admin": return [HOME, MY_ID, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, REPORTS, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
-    case "teacher": return [HOME, MY_ID, ATTENDANCE, PICKUP, STUDIO, REPORTS, SETTINGS];
+    case "institution_admin": return [HOME, MY_ID, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, CLASS_LESSONS, REPORTS, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
+    case "teacher": return [HOME, MY_ID, ATTENDANCE, PICKUP, STUDIO, CLASS_LESSONS, REPORTS, SETTINGS];
     case "sage_superadmin": return [HOME, MY_ID, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
     case "guardian":
     case "parent": return [HOME, MY_ID, PARENT_SMS, PARENT_COLLECTORS, SETTINGS];
