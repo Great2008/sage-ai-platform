@@ -106,3 +106,14 @@ The attendance dashboard and API are in the draft development branch; they are n
 - SMS wallet price is NGN 8 per SMS segment. The school dashboard shows the unit balance and provides Paystack checkout for purchases (minimum 10 units). Units are credited only after server-side Paystack transaction verification confirms a successful NGN payment for the exact expected amount and reference.
 - Wallet purchase intents and ledger entries are school-scoped. The SQL debit function uses a locked wallet row and an idempotent reference to prevent double debits; the attendance API does not create new outbox rows when the school's balance is zero.
 - **Not yet live:** no production Paystack secret or Africa's Talking credentials/sender ID have been configured. A durable SMS dispatcher, segment-aware wallet debit/refund around provider acceptance, provider delivery receipts/retries, and verified guardian phone/consent workflow remain required before outgoing SMS is enabled. The current recipient UI lets school admins enter a contact and record their consent confirmation; it is not an independent phone ownership verification flow.
+
+
+## Parent-side collector management
+
+- A verified guardian can retrieve their own collector authorisations across participating schools.
+- The status view returns school, child, collector READS User ID/name, status, validity window, maximum uses and uses consumed. Credential hashes and raw temporary credentials are never returned.
+- A guardian can revoke their own pending or approved authorisation. The database update is scoped by both the guardian's central SAGE Auth UUID and the requested authorisation ID.
+- Parent revocation is written to the school's identity audit trail and takes effect immediately for subsequent pickup verification.
+- School administrators retain their separate approve/reject/revoke controls.
+- The KNOVA portal now displays the authorisation lifecycle and offers a revoke action for pending and active permissions.
+- SAGE migration `b8e3c7a1d902` is chained after the SMS lifecycle migration in PR #30 so the Alembic history remains linear. Merge order after the build is complete: SAGE #30, SAGE #31, then KNOVA #8.
