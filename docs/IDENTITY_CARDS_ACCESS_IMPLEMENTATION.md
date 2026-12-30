@@ -118,3 +118,16 @@ The initial identity, ID-card, safeguarding and attendance foundation was merged
 - A GitHub Actions schedule calls the dispatcher every five minutes. It requires repository secrets `SAGE_SMS_DISPATCH_URL` and `SAGE_SMS_DISPATCH_SECRET`; the API must also have the matching `SAGE_SMS_DISPATCH_SECRET` configured.
 - **Not live until operational setup:** PR #30 must pass CI and be merged; Alembic migration `d4a7c9e2f601` must be applied through the protected production migration workflow; API deployment and secrets must be configured; Africa's Talking credentials and approved sender ID must be provisioned.
 - Provider delivery receipts/webhook and parent phone ownership verification/consent remain outstanding. `sent` means provider accepted the request, not handset delivery confirmation.
+
+
+## Parent-controlled SMS verification and consent (PR #33)
+
+- Parents and guardians can select a linked school, verify their own Nigerian mobile number through a six-digit one-time code, and independently opt in to arrival and/or departure SMS.
+- Verification codes are stored only as hashes, expire after five minutes, allow at most five attempts, and have a 60-second resend cooldown.
+- A successful verification creates per-child, per-school, per-event consent records and synchronises only the parent's selected preferences into the existing school SMS recipient records.
+- Parents can withdraw arrival or departure consent at any time. Withdrawal disables the corresponding recipient rows immediately, preventing future dispatch.
+- Consent changes are written to an append-only audit table containing the event type, action and last four phone digits; the full phone number is not copied into the audit log.
+- School administrators can see whether a parent has verified and consented, and can enable or disable an already-consented notification. They cannot enter a parent's phone number or assert consent on the parent's behalf.
+- Parent self-service UI is available under **SMS Preferences** for guardian/parent accounts.
+- OTP delivery requires the configured Africa's Talking transactional SMS credentials and approved sender ID. No production SMS has been sent as part of this build.
+- Migration `e8b4c2d7a901` depends on the SMS dispatch migration `d4a7c9e2f601`; both remain unapplied in production.
