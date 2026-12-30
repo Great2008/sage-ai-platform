@@ -25,6 +25,7 @@ export default function AttendancePage(){
   const [smsStatus,setSmsStatus]=useState("");
   const [smsRecipients,setSmsRecipients]=useState<SmsRecipient[]>([]);
   const [wallet,setWallet]=useState<Wallet>({balance_units:0,unit_price_ngn:8,recent_transactions:[]});
+  const [purchaseUnits,setPurchaseUnits]=useState("500");
 
   const load=useCallback(async()=>{
     setError("");
@@ -48,6 +49,13 @@ export default function AttendancePage(){
     }catch(e){setError(e instanceof Error?e.message:"Could not load attendance.");}
   },[]);
   useEffect(()=>{void load();},[load]);
+  useEffect(()=>{
+    const reference=new URLSearchParams(window.location.search).get("reference");
+    if(!reference)return;
+    sageApiFetch<{credited:boolean;balance_units:number}>("/api/v1/attendance/sms-wallet/verify/"+encodeURIComponent(reference),{method:"POST"})
+      .then(result=>{setNotice(result.credited?"SMS wallet funded. New balance: "+result.balance_units+" units.":"Payment not yet confirmed.");void load();})
+      .catch(e=>setError(e instanceof Error?e.message:"Could not verify SMS wallet payment."));
+  },[load]);
 
   useEffect(()=>{
     let active=true;
@@ -84,6 +92,16 @@ export default function AttendancePage(){
       setQrToken("");
     }catch(e){setError(e instanceof Error?e.message:"Could not verify student card.");}
     finally{setBusy(false);}
+  }
+
+  async function buySmsUnits(){
+    const units=Number(purchaseUnits);
+    if(!Number.isInteger(units)||units<10||units>100000){setError("Purchase between 10 and 100,000 SMS units.");return;}
+    setBusy(true);setError("");
+    try{
+      const result=await sageApiFetch<{checkout_url:string}>("/api/v1/attendance/sms-wallet/purchase",{method:"POST",body:JSON.stringify({units})});
+      window.location.assign(result.checkout_url);
+    }catch(e){setError(e instanceof Error?e.message:"Could not start SMS wallet checkout.");setBusy(false);}
   }
 
   async function saveRecipient(item:SmsRecipient,patch:Partial<SmsRecipient>){
@@ -148,7 +166,11 @@ export default function AttendancePage(){
         <h2 style={heading}>SMS wallet</h2>
         <p style={muted}>Each SMS segment costs ₦8. Your available balance is shown below. Delivery must stop when the balance is exhausted.</p>
         <p style={{fontSize:26,fontWeight:800,color:"#30243b",margin:"8px 0"}}>{wallet.balance_units.toLocaleString()} <span style={{fontSize:13,fontWeight:500}}>SMS units</span></p>
-        <p style={muted}>Unit price: ₦{wallet.unit_price_ngn}. SMS purchases will be available through the READS wallet checkout.</p>
+        <p style={muted}>Unit price: ₦{wallet.unit_price_ngn}. Failed or unverified payments do not add units.</p>
+        <div style={{display:"flex",gap:10,alignItems:"end",flexWrap:"wrap",marginTop:12}}>
+          <label style={field}>Units to purchase<input style={input} type="number" min="10" max="100000" step="10" value={purchaseUnits} onChange={e=>setPurchaseUnits(e.target.value)}/></label>
+          <button type="button" disabled={busy} onClick={()=>void buySmsUnits()} style={primary}>Buy for ₦{(Math.max(0,Number(purchaseUnits)||0)*8).toLocaleString()}</button>
+        </div>
         {wallet.balance_units===0&&<p role="alert" style={failure}>Your SMS units are exhausted. Purchase more units before outgoing SMS can be sent.</p>}
       </section>}
 
