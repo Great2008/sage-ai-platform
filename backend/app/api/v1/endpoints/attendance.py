@@ -291,6 +291,97 @@ def save_sms_recipient(body: SmsRecipientRequest, db: Session = Depends(get_auth
     return {"saved": True}
 
 
+
+class SmsWalletPurchaseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    units: int = Field(ge=10, le=100000)
+
+
+@router.post("/attendance/sms-wallet/purchase")
+def initialise_sms_wallet_purchase(body: SmsWalletPurchaseRequest, db: Session = Depends(get_authenticated_db)):
+    import httpx
+    from app.core.config import get_settings
+    actor = attendance_actor(db)
+    if actor.role != "institution_admin":
+        raise HTTPException(403, "Only school administrators can purchase SMS units.")
+    settings = get_settings()
+    if not settings.PAYSTACK_SECRET_KEY:
+        raise HTTPException(503, "READS SMS wallet checkout is not configured yet.")
+    reference = "reads_sms_" + secrets.token_urlsafe(18)
+    amount_kobo = body.units * 800
+    db.execute(text("""
+      INSERT INTO public.reads_school_sms_purchase_intents(reference,institution_id,units,amount_kobo)
+      VALUES(:reference,:school,:units,:amount)
+    """), {"reference": reference, "school": actor.institution_id,
+           "units": body.units, "amount": amount_kobo})
+    db.commit()
+    try:
+        response = httpx.post(
+            "https://api.paystack.co/transaction/initialize",
+            headers={"Authorization": "Bearer " + settings.PAYSTACK_SECRET_KEY,
+                     "Content-Type": "application/json"},
+            json={"email": actor.email, "amount": amount_kobo, "reference": reference,
+                  "currency": "NGN", "metadata": {"purpose": "reads_sms_units",
+                  "institution_id": str(actor.institution_id), "units": body.units}},
+            timeout=20.0,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        db.execute(text("""UPDATE public.reads_school_sms_purchase_intents
+          SET status='failed' WHERE reference=:reference"""), {"reference": reference})
+        db.commit()
+        raise HTTPException(502, "Could not initialise SMS wallet payment. Please try again.")
+    data = payload.get("data") or {}
+    if not payload.get("status") or not data.get("authorization_url") or data.get("reference") != reference:
+        raise HTTPException(502, "Payment provider did not return a valid checkout session.")
+    return {"reference": reference, "units": body.units, "amount_ngn": body.units * 8,
+            "checkout_url": data["authorization_url"]}
+
+
+@router.post("/attendance/sms-wallet/verify/{reference}")
+def verify_sms_wallet_purchase(reference: str, db: Session = Depends(get_authenticated_db)):
+    import httpx
+    from app.core.config import get_settings
+    actor = attendance_actor(db)
+    if actor.role != "institution_admin":
+        raise HTTPException(403, "Only school administrators can verify SMS wallet purchases.")
+    intent = db.execute(text("""
+      SELECT units,amount_kobo,status FROM public.reads_school_sms_purchase_intents
+      WHERE reference=:reference AND institution_id=:school
+    """), {"reference": reference, "school": actor.institution_id}).mappings().first()
+    if not intent:
+        raise HTTPException(404, "SMS wallet purchase not found.")
+    if intent["status"] == "credited":
+        balance = db.execute(text("""SELECT balance_units FROM public.reads_school_sms_wallets
+          WHERE institution_id=:school"""), {"school": actor.institution_id}).scalar() or 0
+        return {"credited": True, "balance_units": int(balance)}
+    settings = get_settings()
+    if not settings.PAYSTACK_SECRET_KEY:
+        raise HTTPException(503, "READS SMS wallet checkout is not configured yet.")
+    try:
+        response = httpx.get(
+            "https://api.paystack.co/transaction/verify/" + reference,
+            headers={"Authorization": "Bearer " + settings.PAYSTACK_SECRET_KEY},
+            timeout=20.0,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(502, "Could not verify payment with the payment provider.")
+    payment = payload.get("data") or {}
+    if (not payload.get("status") or payment.get("status") != "success"
+        or payment.get("reference") != reference
+        or int(payment.get("amount", -1)) != int(intent["amount_kobo"])
+        or payment.get("currency") != "NGN"):
+        raise HTTPException(402, "Payment is not confirmed. SMS units have not been added.")
+    balance = db.execute(text("SELECT public.sage_credit_sms_wallet(:reference)"),
+                         {"reference": reference}).scalar_one()
+    db.commit()
+    return {"credited": True, "units_added": int(intent["units"]),
+            "balance_units": int(balance), "unit_price_ngn": 8}
+
+
 @router.get("/attendance/sms-wallet")
 def get_sms_wallet(db: Session = Depends(get_authenticated_db)):
     actor = attendance_actor(db)
