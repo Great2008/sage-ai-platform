@@ -59,7 +59,7 @@ def dispatch_attendance_sms(
     ).scalar_one()
     claimed = db.execute(
         text("SELECT * FROM public.sage_claim_attendance_sms(:limit)"),
-        {"limit": 20},
+        {"limit": 10},
     ).mappings().all()
     db.commit()
 
@@ -69,7 +69,19 @@ def dispatch_attendance_sms(
     uncertain = 0
     for row in claimed:
         try:
-            message, segments = _message_payload(row)
+            try:
+                message, segments = _message_payload(row)
+                if segments > 20 or len(message) > 5000:
+                    raise ValueError("family_sms_payload_exceeds_limit")
+            except (ValueError, KeyError, TypeError) as exc:
+                db.execute(
+                    text("SELECT public.sage_fail_sms_preparation(:id,:error)"),
+                    {"id": row["out_id"], "error": type(exc).__name__},
+                )
+                db.commit()
+                rejected += 1
+                continue
+
             prepared = db.execute(
                 text("SELECT public.sage_prepare_attendance_sms(:id,:message,:segments)"),
                 {"id": row["out_id"], "message": message, "segments": segments},
