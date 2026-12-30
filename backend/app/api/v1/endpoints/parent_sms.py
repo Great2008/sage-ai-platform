@@ -121,6 +121,18 @@ def request_parent_phone_verification(body: PhoneVerificationRequest, db: Sessio
     """), {"guardian": actor.auth_user_id, "school": body.institution_id}).scalar()
     if recent:
         raise HTTPException(429, "Please wait at least 60 seconds before requesting another code.")
+    hourly_requests = db.execute(text("""
+      SELECT count(*) FROM public.reads_parent_sms_verifications
+      WHERE guardian_auth_user_id=:guardian AND institution_id=:school
+        AND created_at>now()-interval '1 hour'
+    """), {"guardian": actor.auth_user_id, "school": body.institution_id}).scalar() or 0
+    daily_requests = db.execute(text("""
+      SELECT count(*) FROM public.reads_parent_sms_verifications
+      WHERE guardian_auth_user_id=:guardian AND institution_id=:school
+        AND created_at>now()-interval '1 day'
+    """), {"guardian": actor.auth_user_id, "school": body.institution_id}).scalar() or 0
+    if hourly_requests >= 5 or daily_requests >= 10:
+        raise HTTPException(429, "Verification SMS limit reached. Please try again later.")
     code = f"{secrets.randbelow(1_000_000):06d}"
     digest = otp_digest(actor.auth_user_id, body.institution_id, body.phone_number, code)
     reference = "parent-otp:" + str(uuid4())
