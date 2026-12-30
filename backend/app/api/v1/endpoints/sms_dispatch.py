@@ -46,7 +46,7 @@ def dispatch_attendance_sms(
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    """Vercel Cron entry point. No authenticated school session is accepted."""
+    """Scheduled internal entry point. No authenticated school session is accepted."""
     settings = get_settings()
     if not _authorised_dispatch(authorization, settings.SAGE_SMS_DISPATCH_SECRET):
         raise HTTPException(401, "Invalid dispatcher credential.")
