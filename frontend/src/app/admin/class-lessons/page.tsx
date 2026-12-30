@@ -78,9 +78,9 @@ export default function ClassLessonsPage() {
           </label>
           <button type="button" onClick={() => { void load(); if (classId) void loadClass(classId); }} style={secondary}><RefreshCw size={15} /> Refresh</button>
         </section>
-        {role === "institution_admin" && classId && (
+        {(role === "institution_admin" || role === "teacher") && classId && (
           <form onSubmit={assign} style={{ ...panel, marginTop: 16 }}>
-            <h2 style={heading}><BookOpen size={19} /> Assign a published lesson</h2>
+            <h2 style={heading}><BookOpen size={19} /> Assign a published lesson for this class</h2>
             <div style={fields}>
               <label style={field}>Institution lesson
                 <select required value={lessonId} onChange={(event) => setLessonId(event.target.value)} style={input}>
