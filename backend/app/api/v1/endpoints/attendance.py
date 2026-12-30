@@ -219,6 +219,87 @@ def record_attendance(body: AttendanceRecordRequest, db: Session = Depends(get_a
             "sms_status":"awaiting_parent_contact_and_provider_setup" if sms_enabled else "disabled_by_school"}
 
 
+
+class SmsRecipientRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    child_auth_user_id: UUID
+    guardian_auth_user_id: UUID
+    event_type: str = Field(pattern=r"^(arrived|departed)$")
+    phone_number: str = Field(pattern=r"^\\+234[789][01]\\d{8}$")
+    enabled: bool = True
+    consent_confirmed: bool = False
+
+
+@router.get("/attendance/sms-recipients")
+def list_sms_recipients(db: Session = Depends(get_authenticated_db)):
+    actor = attendance_actor(db)
+    if actor.role != "institution_admin":
+        raise HTTPException(403, "Only school administrators can manage SMS recipients.")
+    rows = db.execute(text("""
+      SELECT ga.child_auth_user_id, child.full_name AS child_name,
+             ga.guardian_auth_user_id, guardian.full_name AS guardian_name,
+             sr.event_type, sr.phone_number, sr.enabled, sr.consent_confirmed
+      FROM public.reads_guardian_school_access ga
+      JOIN public.users child ON child.auth_user_id=ga.child_auth_user_id
+      JOIN public.users guardian ON guardian.auth_user_id=ga.guardian_auth_user_id
+      LEFT JOIN public.reads_school_sms_recipients sr
+        ON sr.institution_id=ga.institution_id
+       AND sr.child_auth_user_id=ga.child_auth_user_id
+       AND sr.guardian_auth_user_id=ga.guardian_auth_user_id
+      WHERE ga.institution_id=:school AND ga.status='active'
+      ORDER BY child.full_name, guardian.full_name, sr.event_type
+    """), {"school": actor.institution_id}).mappings().all()
+    return {"recipients": [dict(row) for row in rows]}
+
+
+@router.put("/attendance/sms-recipients")
+def save_sms_recipient(body: SmsRecipientRequest, db: Session = Depends(get_authenticated_db)):
+    actor = attendance_actor(db)
+    if actor.role != "institution_admin":
+        raise HTTPException(403, "Only school administrators can manage SMS recipients.")
+    allowed = db.execute(text("""
+      SELECT 1 FROM public.reads_guardian_school_access
+      WHERE institution_id=:school AND child_auth_user_id=:child
+        AND guardian_auth_user_id=:guardian AND status='active'
+    """), {"school": actor.institution_id, "child": body.child_auth_user_id,
+           "guardian": body.guardian_auth_user_id}).first()
+    if not allowed:
+        raise HTTPException(404, "This parent is not an authorised guardian for the selected student.")
+    db.execute(text("""
+      INSERT INTO public.reads_school_sms_recipients
+        (institution_id,child_auth_user_id,guardian_auth_user_id,event_type,
+         phone_number,enabled,consent_confirmed,updated_by)
+      VALUES(:school,:child,:guardian,:event,:phone,:enabled,:consent,:actor)
+      ON CONFLICT(institution_id,child_auth_user_id,guardian_auth_user_id,event_type)
+      DO UPDATE SET phone_number=EXCLUDED.phone_number,enabled=EXCLUDED.enabled,
+        consent_confirmed=EXCLUDED.consent_confirmed,updated_by=EXCLUDED.updated_by,updated_at=now()
+    """), {"school": actor.institution_id, "child": body.child_auth_user_id,
+           "guardian": body.guardian_auth_user_id, "event": body.event_type,
+           "phone": body.phone_number, "enabled": body.enabled,
+           "consent": body.consent_confirmed, "actor": actor.auth_user_id})
+    db.commit()
+    return {"saved": True}
+
+
+@router.get("/attendance/sms-wallet")
+def get_sms_wallet(db: Session = Depends(get_authenticated_db)):
+    actor = attendance_actor(db)
+    if actor.role != "institution_admin":
+        raise HTTPException(403, "Only school administrators can view the SMS wallet.")
+    row = db.execute(text("""
+      SELECT coalesce(w.balance_units,0) AS balance_units
+      FROM (SELECT :school::uuid AS institution_id) s
+      LEFT JOIN public.reads_school_sms_wallets w USING(institution_id)
+    """), {"school": actor.institution_id}).mappings().one()
+    ledger = db.execute(text("""
+      SELECT entry_type,units,unit_price_kobo,reference,description,created_at
+      FROM public.reads_school_sms_wallet_ledger
+      WHERE institution_id=:school ORDER BY created_at DESC LIMIT 20
+    """), {"school": actor.institution_id}).mappings().all()
+    return {"balance_units": int(row["balance_units"]), "unit_price_ngn": 8,
+            "recent_transactions": [dict(item) for item in ledger]}
+
+
 @router.post("/attendance/scan-and-record")
 def scan_and_record_attendance(body: AttendanceScanRequest, db: Session = Depends(get_authenticated_db)):
     actor=attendance_actor(db)
