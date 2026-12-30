@@ -90,3 +90,20 @@ class InstitutionAdminProvisioningEvent(Base):
     actor_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     action: Mapped[str] = mapped_column(String(30), nullable=False)
     created_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClassLessonAssignment(Base):
+    __tablename__ = "class_lesson_assignments"
+    __table_args__ = (
+        CheckConstraint("is_active IN (true, false)", name="ck_class_lesson_assignments_active"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    institution_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("institutions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    class_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("institution_classes.id", ondelete="RESTRICT"), nullable=False, index=True)
+    lesson_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("lessons.id", ondelete="RESTRICT"), nullable=False, index=True)
+    lesson_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("lesson_versions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    assigned_by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    due_at: Mapped[object | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    assigned_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
