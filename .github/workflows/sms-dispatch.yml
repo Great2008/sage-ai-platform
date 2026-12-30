@@ -15,7 +15,7 @@ concurrency:
 jobs:
   dispatch:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Validate dispatcher configuration
         env:
@@ -31,7 +31,7 @@ jobs:
           SAGE_SMS_DISPATCH_URL: ${{ secrets.SAGE_SMS_DISPATCH_URL }}
           SAGE_SMS_DISPATCH_SECRET: ${{ secrets.SAGE_SMS_DISPATCH_SECRET }}
         run: |
-          curl --fail-with-body --silent --show-error --max-time 90 \
+          curl --fail-with-body --silent --show-error --max-time 240 \
             --retry 2 --retry-all-errors --retry-delay 3 \
             -H "Authorization: Bearer ${SAGE_SMS_DISPATCH_SECRET}" \
             "${SAGE_SMS_DISPATCH_URL}"
