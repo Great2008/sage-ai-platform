@@ -109,6 +109,7 @@ export default function AttendancePage(){
         if(!scanActiveRef.current||!videoRef.current)return;
         try{
           const results=await detector.detect(videoRef.current);
+          if(!scanActiveRef.current)return;
           const token=results.find(item=>item.rawValue)?.rawValue;
           if(token){
             setQrToken(token);stopCamera();
