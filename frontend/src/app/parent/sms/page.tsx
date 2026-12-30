@@ -84,7 +84,7 @@ export default function ParentSmsPage(){
       </section>
       {selectedSchool&&<section style={panel}>
         <h2 style={heading}>Verify your mobile number</h2>
-        <p style={muted}>We send a one-time code to confirm that you control this Nigerian mobile number. Your number is not verified by school staff entering it.</p>
+        <p style={muted}>We send a one-time code to confirm that you control this Nigerian mobile number. The school wallet is charged one SMS unit for this verification message.</p>
         <label style={field}>Mobile number<input style={input} value={phone} onChange={e=>setPhone(e.target.value)} placeholder="+2348012345678" autoComplete="tel"/></label>
         {!codeSent?<button type="button" style={primary} disabled={busy||phone.trim().length<10} onClick={()=>void requestCode()}>{busy?"Sending…":"Send verification code"}</button>:<>
           <label style={field}>Six-digit code<input style={input} inputMode="numeric" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,""))} placeholder="123456"/></label>
@@ -106,7 +106,7 @@ export default function ParentSmsPage(){
           <button type="button" style={secondary} disabled={busy||!preferences.some(p=>p.event_type==="departed"&&p.enabled)} onClick={()=>void withdraw("departed")}>Withdraw departure consent</button>
         </div>
       </section>}
-      <p style={muted}>SMS delivery is subject to the school's notification settings and available prepaid SMS units. Standard carrier charges may apply to verification messages.</p>
+      <p style={muted}>SMS delivery is subject to the school's notification settings and available prepaid SMS units. Parent phone verification also uses one unit from the school's SMS wallet.</p>
     </main>
   </AppShell>;
 }
