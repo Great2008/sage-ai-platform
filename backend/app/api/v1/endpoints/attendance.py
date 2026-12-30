@@ -245,16 +245,19 @@ def list_sms_recipients(db: Session = Depends(get_authenticated_db)):
     rows = db.execute(text("""
       SELECT ga.child_auth_user_id, child.full_name AS child_name,
              ga.guardian_auth_user_id, guardian.full_name AS guardian_name,
-             sr.event_type, sr.phone_number, sr.enabled, sr.consent_confirmed
+             event.event_type, sr.phone_number, coalesce(sr.enabled,false) AS enabled,
+             coalesce(sr.consent_confirmed,false) AS consent_confirmed
       FROM public.reads_guardian_school_access ga
       JOIN public.users child ON child.auth_user_id=ga.child_auth_user_id
       JOIN public.users guardian ON guardian.auth_user_id=ga.guardian_auth_user_id
+      CROSS JOIN (VALUES ('arrived'),('departed')) AS event(event_type)
       LEFT JOIN public.reads_school_sms_recipients sr
         ON sr.institution_id=ga.institution_id
        AND sr.child_auth_user_id=ga.child_auth_user_id
        AND sr.guardian_auth_user_id=ga.guardian_auth_user_id
+       AND sr.event_type=event.event_type
       WHERE ga.institution_id=:school AND ga.status='active'
-      ORDER BY child.full_name, guardian.full_name, sr.event_type
+      ORDER BY child.full_name, guardian.full_name, event.event_type
     """), {"school": actor.institution_id}).mappings().all()
     return {"recipients": [dict(row) for row in rows]}
 
