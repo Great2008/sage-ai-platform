@@ -16,6 +16,7 @@ class AttendanceSettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     sms_on_arrival: bool = False
     sms_on_departure: bool = False
+    timezone_name: str = Field(default="Africa/Lagos", min_length=3, max_length=64)
 
 
 class AttendanceRecordRequest(BaseModel):
@@ -71,25 +72,32 @@ def get_attendance_settings(db: Session = Depends(get_authenticated_db)):
     actor=attendance_actor(db)
     if actor.role != "institution_admin":
         raise HTTPException(403,"Only school administrators can view or change SMS settings.")
-    row=db.execute(text("""SELECT sms_on_arrival,sms_on_departure FROM public.reads_school_attendance_settings
+    row=db.execute(text("""SELECT sms_on_arrival,sms_on_departure,timezone_name FROM public.reads_school_attendance_settings
       WHERE institution_id=:school"""),{"school":actor.institution_id}).mappings().first()
-    return dict(row) if row else {"sms_on_arrival":False,"sms_on_departure":False}
+    return dict(row) if row else {"sms_on_arrival":False,"sms_on_departure":False,"timezone_name":"Africa/Lagos"}
 
 
 @router.put("/attendance/settings")
 def update_attendance_settings(body: AttendanceSettingsRequest, db: Session = Depends(get_authenticated_db)):
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
     actor=attendance_actor(db)
     if actor.role != "institution_admin":
         raise HTTPException(403,"Only school administrators can change SMS settings.")
+    try:
+        ZoneInfo(body.timezone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(422,"Enter a valid IANA school timezone.")
     db.execute(text("""INSERT INTO public.reads_school_attendance_settings
-      (institution_id,sms_on_arrival,sms_on_departure,updated_by)
-      VALUES(:school,:arrival,:departure,:actor)
+      (institution_id,sms_on_arrival,sms_on_departure,timezone_name,updated_by)
+      VALUES(:school,:arrival,:departure,:timezone,:actor)
       ON CONFLICT(institution_id) DO UPDATE SET sms_on_arrival=EXCLUDED.sms_on_arrival,
-        sms_on_departure=EXCLUDED.sms_on_departure,updated_by=EXCLUDED.updated_by,updated_at=now()"""),
+        sms_on_departure=EXCLUDED.sms_on_departure,timezone_name=EXCLUDED.timezone_name,
+        updated_by=EXCLUDED.updated_by,updated_at=now()"""),
       {"school":actor.institution_id,"arrival":body.sms_on_arrival,
-       "departure":body.sms_on_departure,"actor":actor.auth_user_id})
+       "departure":body.sms_on_departure,"timezone":body.timezone_name,"actor":actor.auth_user_id})
     db.commit()
-    return {"sms_on_arrival":body.sms_on_arrival,"sms_on_departure":body.sms_on_departure}
+    return {"sms_on_arrival":body.sms_on_arrival,"sms_on_departure":body.sms_on_departure,
+            "timezone_name":body.timezone_name}
 
 
 @router.get("/attendance/students")
