@@ -84,10 +84,14 @@ export default function TimetablePage() {
     }
     setError("");
     try {
-      const assignmentResult = await sageApiFetch<{ assignments: Assignment[] }>(
-        "/api/v1/institutions/academic/classes/" + classId + "/assignments"
-      );
-      setAssignments(assignmentResult.assignments);
+      if (role === "student") {
+        setAssignments([]);
+      } else {
+        const assignmentResult = await sageApiFetch<{ assignments: Assignment[] }>(
+          "/api/v1/institutions/academic/classes/" + classId + "/assignments"
+        );
+        setAssignments(assignmentResult.assignments);
+      }
       const existing = timetables.find(item => item.class_id === classId) || null;
       setTimetable(existing);
       setSlots([]);
@@ -101,7 +105,7 @@ export default function TimetablePage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load this class timetable.");
     }
-  }, [classId, timetables]);
+  }, [classId, timetables, role]);
 
   useEffect(() => { void loadClassTimetable(); }, [loadClassTimetable]);
 
