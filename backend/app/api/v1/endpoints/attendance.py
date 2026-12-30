@@ -329,7 +329,7 @@ def initialise_sms_wallet_purchase(body: SmsWalletPurchaseRequest, db: Session =
             headers={"Authorization": "Bearer " + settings.PAYSTACK_SECRET_KEY,
                      "Content-Type": "application/json"},
             json={"email": actor.email, "amount": amount_kobo, "reference": reference,
-                  "currency": "NGN", "metadata": {"purpose": "reads_sms_units",
+                  "currency": "NGN", "callback_url": "https://sage-ai-platform.ccgworld.org/admin/attendance",\n                  "metadata": {"purpose": "reads_sms_units",
                   "institution_id": str(actor.institution_id), "units": body.units}},
             timeout=20.0,
         )
