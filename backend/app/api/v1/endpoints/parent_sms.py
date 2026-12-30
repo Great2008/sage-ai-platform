@@ -18,14 +18,14 @@ router = APIRouter()
 class PhoneVerificationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     institution_id: UUID
-    phone_number: str = Field(pattern=r"^\\+234[789][01]\\d{8}$")
+    phone_number: str = Field(pattern=r"^\+234[789][01]\d{8}$")
 
 
 class PhoneVerificationConfirm(BaseModel):
     model_config = ConfigDict(extra="forbid")
     institution_id: UUID
-    phone_number: str = Field(pattern=r"^\\+234[789][01]\\d{8}$")
-    code: str = Field(pattern=r"^\\d{6}$")
+    phone_number: str = Field(pattern=r"^\+234[789][01]\d{8}$")
+    code: str = Field(pattern=r"^\d{6}$")
     arrival: bool = False
     departure: bool = False
 
