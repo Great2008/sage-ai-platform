@@ -1,5 +1,6 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -9,9 +10,6 @@ from app.api.v1.endpoints import attendance
 
 
 class AttendanceRequestTests(unittest.TestCase):
-    def setUp(self):
-        self.original_get_settings = attendance.get_settings if hasattr(attendance, "get_settings") else None
-
     def test_arrival_and_departure_are_the_only_event_types(self):
         from app.api.v1.endpoints.attendance import AttendanceRecordRequest
         valid = AttendanceRecordRequest(student_auth_user_ids=[uuid4()], event_type="arrived")
@@ -31,9 +29,10 @@ class AttendanceRequestTests(unittest.TestCase):
         self.assertFalse(config.sms_on_departure)
 
     def test_qr_verification_rejects_malformed_credentials(self):
-        with self.assertRaises(HTTPException) as error:
-            attendance._verify_qr("not-a-valid-token")
-        self.assertEqual(error.exception.status_code, 503 if not self.original_get_settings else 400)
+        with patch("app.core.config.get_settings", return_value=SimpleNamespace(SAGE_ID_QR_SECRET="s" * 48)):
+            with self.assertRaises(HTTPException) as error:
+                attendance._verify_qr("not-a-valid-token")
+        self.assertEqual(error.exception.status_code, 400)
 
 
 if __name__ == "__main__":
