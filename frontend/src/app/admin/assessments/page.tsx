@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import { getAuthenticatedProfile, sageApiFetch } from "@/lib/api";
 
@@ -118,7 +118,7 @@ export default function InstitutionAssessmentsPage() {
         </div>
         <input aria-label={`Question ${i+1} explanation`} value={q.explanation} onChange={e=>updateQuestion(i,{explanation:e.target.value})} placeholder="Explanation shown after submission" style={{...inputStyle,marginTop:8}}/>
       </div>)}
-      <button type="button" disabled={!canCreate||busy} onClick={()=>void createDraft()} style={{...buttonStyle,opacity:!canCreate||busy?.55:1}}>{busy?"Saving…":"Save assessment draft"}</button>
+      <button type="button" disabled={!canCreate||busy} onClick={()=>void createDraft()} style={{...buttonStyle,opacity:!canCreate||busy ? 0.55 : 1}}>{busy?"Saving…":"Save assessment draft"}</button>
       <p style={{fontSize:12,color:"#777",marginBottom:0}}>This first release supports automatically marked multiple-choice questions. The answer key is never sent to learners before submission.</p>
     </section>
     <section><h2 style={{color:"#30243b"}}>Your class assessments</h2>{loading?<p>Loading assessments…</p>:assessments.length===0?<p style={{color:"#6b6472"}}>No assessments have been created yet.</p>:assessments.map(a=><article key={a.id} style={{background:"#fff",border:"1px solid #e8e1ef",borderRadius:14,padding:18,marginBottom:12}}>
