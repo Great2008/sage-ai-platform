@@ -128,7 +128,7 @@ jobs:
             SELECT table_name
             FROM unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events',
+              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'institution_assessments', 'institution_assessment_attempts',
               'alembic_version'
             ]) AS tables(table_name)
             WHERE NOT (
