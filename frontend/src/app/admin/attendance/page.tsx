@@ -79,7 +79,7 @@ export default function AttendancePage(){
 
   async function saveSettings(next:Settings){
     setBusy(true);setError("");setNotice("");
-    try{const saved=await sageApiFetch<Settings>("/api/v1/attendance/settings",{method:"PUT",body:JSON.stringify(next)});setSettings(saved);setNotice("Parent SMS preferences saved for this school.");}
+    try{const saved=await sageApiFetch<Settings>("/api/v1/attendance/settings",{method:"PUT",body:JSON.stringify(next)});setSettings(saved);setNotice("Parent SMS preferences saved. Delivery remains pending until the SMS gateway and parent mobile contacts are connected.");}
     catch(e){setError(e instanceof Error?e.message:"Could not save SMS settings.");}
     finally{setBusy(false);}
   }
@@ -111,7 +111,7 @@ export default function AttendancePage(){
 
       {role==="institution_admin"&&<section style={panel}>
         <h2 style={heading}>Parent SMS notifications</h2>
-        <p style={muted}>Choose whether the school sends a parent SMS for each arrival and departure. These switches do not affect attendance recording.</p>
+        <p style={muted}>Choose which events should create parent SMS notifications. Actual delivery will begin after parent mobile contacts and the school's SMS gateway are connected. These switches do not affect attendance recording.</p>
         <div style={checks}>
           <label><input type="checkbox" checked={settings.sms_on_arrival} disabled={busy} onChange={e=>void saveSettings({...settings,sms_on_arrival:e.target.checked})}/> Send SMS when a child arrives</label>
           <label><input type="checkbox" checked={settings.sms_on_departure} disabled={busy} onChange={e=>void saveSettings({...settings,sms_on_departure:e.target.checked})}/> Send SMS when a child leaves</label>
