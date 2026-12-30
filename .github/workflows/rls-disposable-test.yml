@@ -702,6 +702,8 @@ jobs:
           END
           $body$;
 
+          -- Restore Student A for the existing roster visibility assertions.
+          SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000031', true);
           DO $body$
           BEGIN
             IF (SELECT count(*) FROM institution_classes) <> 1
