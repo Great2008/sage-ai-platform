@@ -1,10 +1,14 @@
-import hmac\nimport os\nfrom datetime import datetime, timezone
+import hmac
+import os
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from sqlalchemy import text\nfrom sqlalchemy.orm import Session
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from app.core.security import get_authenticated_db\nfrom app.core.database import get_db
+from app.core.security import get_authenticated_db
+from app.core.database import get_db
 from app.models.identity import User
 from app.models.notification import UserNotification
 
