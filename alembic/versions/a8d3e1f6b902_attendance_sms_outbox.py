@@ -25,7 +25,6 @@ def upgrade() -> None:
     CREATE TABLE public.reads_student_attendance_events (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
-      student_auth_user_id uuid NOT NULL,
       event_type varchar(16) NOT NULL CHECK (event_type IN ('arrived','departed')),
       event_at timestamptz NOT NULL DEFAULT now(),
       recorded_by uuid NOT NULL,
@@ -41,7 +40,7 @@ def upgrade() -> None:
 
     CREATE TABLE public.reads_attendance_sms_outbox (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      attendance_event_id uuid NOT NULL REFERENCES public.reads_student_attendance_events(id) ON DELETE RESTRICT,
+      family_batch_id uuid NOT NULL,
       institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
       guardian_auth_user_id uuid NOT NULL,
       student_auth_user_id uuid NOT NULL,
@@ -53,7 +52,7 @@ def upgrade() -> None:
       error_code varchar(80),
       created_at timestamptz NOT NULL DEFAULT now(),
       sent_at timestamptz,
-      UNIQUE(attendance_event_id,guardian_auth_user_id)
+      UNIQUE(family_batch_id,guardian_auth_user_id,event_type)
     );
     CREATE INDEX reads_attendance_sms_pending_idx
       ON public.reads_attendance_sms_outbox(status,created_at);
