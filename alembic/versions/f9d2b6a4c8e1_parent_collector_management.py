@@ -57,6 +57,33 @@ def upgrade() -> None:
     REVOKE ALL ON FUNCTION public.sage_parent_revoke_collector(uuid) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION public.sage_parent_revoke_collector(uuid) TO sage_app;
 
+    CREATE FUNCTION public.sage_confirm_collector_handover(
+      p_authorization uuid,p_school uuid,p_child uuid,p_actor uuid
+    )
+    RETURNS TABLE(guardian_auth_user_id uuid,collector_auth_user_id uuid,
+      child_auth_user_id uuid,uses integer,max_uses integer,status text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path=pg_catalog,public,pg_temp AS $sage$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM public.users
+        WHERE auth_user_id=p_actor AND institution_id=p_school
+          AND role IN ('institution_admin','teacher') AND is_active=true) THEN
+        RETURN;
+      END IF;
+      RETURN QUERY
+      UPDATE public.reads_guardian_collector_authorizations a
+        SET uses=a.uses+1,
+            status=CASE WHEN a.uses+1>=a.max_uses THEN 'exhausted' ELSE a.status END
+        WHERE a.id=p_authorization AND a.institution_id=p_school
+          AND a.child_auth_user_id=p_child AND a.status='active'
+          AND a.valid_from<=now() AND a.valid_until>now() AND a.uses<a.max_uses
+        RETURNING a.guardian_auth_user_id,a.collector_auth_user_id,
+          a.child_auth_user_id,a.uses,a.max_uses,a.status;
+    END
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_confirm_collector_handover(uuid,uuid,uuid,uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_confirm_collector_handover(uuid,uuid,uuid,uuid) TO sage_app;
+
     CREATE FUNCTION public.sage_revoke_collectors_on_guardian_unlink()
     RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
     SET search_path=pg_catalog,public,pg_temp AS $sage$
@@ -84,6 +111,7 @@ def downgrade() -> None:
     DROP POLICY IF EXISTS reads_guardian_collector_school_staff_select ON public.reads_guardian_collector_authorizations;
     DROP TRIGGER IF EXISTS reads_revoke_collectors_on_guardian_unlink ON public.reads_guardian_school_access;
     DROP FUNCTION IF EXISTS public.sage_revoke_collectors_on_guardian_unlink();
+    DROP FUNCTION IF EXISTS public.sage_confirm_collector_handover(uuid,uuid,uuid,uuid);
     DROP FUNCTION IF EXISTS public.sage_parent_revoke_collector(uuid);
     DROP FUNCTION IF EXISTS public.sage_parent_list_collectors(uuid);
     """)
