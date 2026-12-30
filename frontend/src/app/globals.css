@@ -702,6 +702,16 @@ footer { padding:22px 0 5px; color:#aaa6b4; font-size:9px; }
   background: #eaf7ef;
 }
 
+.learning-status.overdue {
+  color: #a23b3b;
+  background: #fff0f0;
+}
+
+.learning-status.due-soon {
+  color: #805b19;
+  background: #fbf5e3;
+}
+
 .learning-course-content {
   min-height: 110px;
   padding-top: 17px;
