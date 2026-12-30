@@ -192,6 +192,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("""
+    DROP POLICY IF EXISTS reads_parent_sms_recipients_owner ON public.reads_school_sms_recipients;
+    DROP POLICY IF EXISTS reads_guardian_school_access_parent_self ON public.reads_guardian_school_access;
     DROP FUNCTION IF EXISTS public.sage_parent_sms_children(uuid);
     DROP FUNCTION IF EXISTS public.sage_parent_sms_schools();
     DROP FUNCTION IF EXISTS public.sage_refund_parent_verification_sms(uuid,text);
