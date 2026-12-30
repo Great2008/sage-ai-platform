@@ -7,7 +7,8 @@ import { getSageLessonLibrary, getMySageLessonProgress, getMyAssignedSageLessons
 import { BookOpen, Search, Clock3, Play, CheckCircle2, Sparkles, GraduationCap } from "lucide-react";
 
 export default function LearningPage() {
-  const [lessons, setLessons] = useState<SageLesson[]>([]);\n  const [assignedLessons, setAssignedLessons] = useState<AssignedSageLesson[]>([]);
+  const [lessons, setLessons] = useState<SageLesson[]>([]);
+  const [assignedLessons, setAssignedLessons] = useState<AssignedSageLesson[]>([]);
   const [progress, setProgress] = useState<Awaited<ReturnType<typeof getMySageLessonProgress>>["items"]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
