@@ -39,6 +39,12 @@ export type ClassLearningActivity = {
   }>;
 };
 
+export function getAvailableClassLessons(classId: string) {
+  return sageApiFetch<{ lessons: Array<Pick<ClassAssignedLesson, "lesson_id" | "title" | "subject" | "topic"> & { id: string; institution_id: string; version: { id: string; status: string; version_number: number } }> }>(
+    `/api/v1/institutions/academic/classes/${encodeURIComponent(classId)}/available-lessons`,
+  );
+}
+
 export function getClassAssignedLessons(classId: string) {
   return sageApiFetch<{ lessons: ClassAssignedLesson[] }>(
     `/api/v1/institutions/academic/classes/${encodeURIComponent(classId)}/lessons`,
