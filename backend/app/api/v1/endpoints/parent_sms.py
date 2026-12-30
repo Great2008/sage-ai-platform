@@ -90,7 +90,10 @@ def get_parent_sms_schools(db: Session = Depends(get_authenticated_db)):
 @router.get("/parent/sms-preferences")
 def get_parent_sms_preferences(institution_id: UUID, db: Session = Depends(get_authenticated_db)):
     actor = guardian_actor(db)
-    children = require_active_family(db, actor.auth_user_id, institution_id)
+    children = db.execute(text("SELECT child_auth_user_id,child_name FROM public.sage_parent_sms_children(:school)"),
+                          {"school": institution_id}).mappings().all()
+    if not children:
+        raise HTTPException(404, "No active children are linked to this school.")
     rows = db.execute(text("""
       SELECT c.child_auth_user_id,ch.child_name AS full_name,c.phone_number,c.event_type,
              c.consented_at,c.withdrawn_at,
@@ -100,7 +103,8 @@ def get_parent_sms_preferences(institution_id: UUID, db: Session = Depends(get_a
       WHERE c.guardian_auth_user_id=:guardian AND c.institution_id=:school
       ORDER BY ch.child_name,c.event_type
     """), {"guardian": actor.auth_user_id, "school": institution_id}).mappings().all()
-    return {"children": [str(child) for child in children], "preferences": [dict(row) for row in rows]}
+    return {"children": [{"auth_user_id": str(child["child_auth_user_id"]), "full_name": child["child_name"]} for child in children],
+            "preferences": [dict(row) for row in rows]}
 
 
 @router.post("/parent/sms-phone/request")
