@@ -176,6 +176,20 @@ def upgrade() -> None:
     REVOKE ALL ON FUNCTION public.sage_finish_attendance_sms(uuid,text,text,text) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION public.sage_finish_attendance_sms(uuid,text,text,text) TO sage_app;
 
+    CREATE FUNCTION public.sage_fail_sms_preparation(p_id uuid,p_error_code text)
+    RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path=pg_catalog,public,pg_temp AS $sage$
+    BEGIN
+      UPDATE public.reads_attendance_sms_outbox
+      SET status='failed',error_code=left(coalesce(p_error_code,'invalid_sms_payload'),80),
+          completed_at=now(),locked_until=NULL,next_attempt_at=NULL
+      WHERE id=p_id AND status='processing';
+      RETURN FOUND;
+    END
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_fail_sms_preparation(uuid,text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_fail_sms_preparation(uuid,text) TO sage_app;
+
     CREATE FUNCTION public.sage_recover_stale_attendance_sms()
     RETURNS integer LANGUAGE plpgsql SECURITY DEFINER
     SET search_path=pg_catalog,public,pg_temp AS $sage$
@@ -202,6 +216,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("""
     DROP FUNCTION IF EXISTS public.sage_recover_stale_attendance_sms();
+    DROP FUNCTION IF EXISTS public.sage_fail_sms_preparation(uuid,text);
     DROP FUNCTION IF EXISTS public.sage_finish_attendance_sms(uuid,text,text,text);
     DROP FUNCTION IF EXISTS public.sage_prepare_attendance_sms(uuid,text,integer);
     DROP FUNCTION IF EXISTS public.sage_claim_attendance_sms(integer);
