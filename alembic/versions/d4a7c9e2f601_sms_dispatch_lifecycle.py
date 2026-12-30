@@ -52,6 +52,12 @@ def upgrade() -> None:
         WHERE o.status IN ('queued','awaiting_funds')
           AND (o.next_attempt_at IS NULL OR o.next_attempt_at<=now())
           AND (o.locked_until IS NULL OR o.locked_until<=now())
+          AND EXISTS (
+            SELECT 1 FROM public.reads_school_attendance_settings cfg
+            WHERE cfg.institution_id=o.institution_id
+              AND ((o.event_type='arrived' AND cfg.sms_on_arrival)
+                OR (o.event_type='departed' AND cfg.sms_on_departure))
+          )
         ORDER BY o.created_at
         FOR UPDATE OF o SKIP LOCKED
         LIMIT p_limit
@@ -71,6 +77,17 @@ def upgrade() -> None:
                            ORDER BY ev.event_at)
           FROM public.reads_student_attendance_events ev
           JOIN public.users u ON u.auth_user_id=ev.student_auth_user_id
+          JOIN public.reads_guardian_school_access ga
+            ON ga.institution_id=c.institution_id
+           AND ga.child_auth_user_id=ev.student_auth_user_id
+           AND ga.guardian_auth_user_id=c.guardian_auth_user_id
+           AND ga.status='active'
+          JOIN public.reads_school_sms_recipients sr
+            ON sr.institution_id=c.institution_id
+           AND sr.child_auth_user_id=ev.student_auth_user_id
+           AND sr.guardian_auth_user_id=c.guardian_auth_user_id
+           AND sr.event_type=c.event_type AND sr.phone_number=c.recipient_phone
+           AND sr.enabled=true AND sr.consent_confirmed=true
           WHERE ev.family_batch_id=c.family_batch_id
             AND ev.institution_id=c.institution_id AND ev.event_type=c.event_type
         ),'[]'::jsonb),
