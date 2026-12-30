@@ -89,7 +89,7 @@ export default function IdCardsPage() {
   async function saveBranding(){
     setBusy(true);setError("");setNotice("");
     try{
-      const saved=await sageApiFetch<Branding>("/api/v1/identity/card-branding",{method:"PUT",body:JSON.stringify({...branding,logo_url:branding.logo_url?.trim()||null})});
+      const saved=await sageApiFetch<Branding>("/api/v1/identity/card-branding",{method:"PUT",body:JSON.stringify({...branding,display_name:branding.display_name?.trim()||null,logo_url:branding.logo_url?.trim()||null})});
       setBranding(saved);setNotice("School ID card branding saved.");
     }catch(e){setError(e instanceof Error?e.message:"Could not save card branding.");}
     finally{setBusy(false);}
