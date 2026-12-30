@@ -641,6 +641,10 @@ jobs:
 
           -- Student A sees only their own class and enrolment.
           SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000031', true);
+          SELECT public.sage_can_view_timetable('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001') AS student_class_access,
+                 public.sage_can_view_timetable_teacher('10000000-0000-4000-8000-000000000021') AS teacher_a_visible,
+                 public.sage_can_view_timetable_teacher('10000000-0000-4000-8000-000000000023') AS teacher_c_visible;
+          SELECT id,full_name FROM users WHERE id IN ('10000000-0000-4000-8000-000000000021','10000000-0000-4000-8000-000000000023');
           DO $body$
           BEGIN
             IF (SELECT count(*) FROM institution_classes) <> 1
