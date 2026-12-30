@@ -4,6 +4,8 @@ import hmac
 import secrets
 from uuid import UUID, uuid4
 
+import httpx
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
@@ -143,6 +145,13 @@ def request_parent_phone_verification(body: PhoneVerificationRequest, db: Sessio
         db.execute(text("UPDATE public.reads_parent_sms_verifications SET expires_at=now() WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND phone_number=:phone AND verified_at IS NULL"), {"guardian": actor.auth_user_id, "school": body.institution_id, "phone": body.phone_number})
         db.commit()
         raise HTTPException(503, "Phone verification SMS is temporarily unavailable. Please try again later.")
+    except httpx.HTTPStatusError as exc:
+        if 400 <= exc.response.status_code < 500:
+            db.execute(text("SELECT public.sage_refund_parent_verification_sms(:school,:reference)"),
+                       {"school": body.institution_id, "reference": reference})
+        db.execute(text("UPDATE public.reads_parent_sms_verifications SET expires_at=now() WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND phone_number=:phone AND verified_at IS NULL"), {"guardian": actor.auth_user_id, "school": body.institution_id, "phone": body.phone_number})
+        db.commit()
+        raise HTTPException(502, "The SMS provider could not complete phone verification.")
     except Exception:
         # The provider may have accepted the SMS before a network failure; retain the charge.
         db.execute(text("UPDATE public.reads_parent_sms_verifications SET expires_at=now() WHERE guardian_auth_user_id=:guardian AND institution_id=:school AND phone_number=:phone AND verified_at IS NULL"), {"guardian": actor.auth_user_id, "school": body.institution_id, "phone": body.phone_number})
