@@ -1,4 +1,5 @@
 import secrets
+import binascii
 from datetime import datetime, timezone
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
@@ -135,7 +136,7 @@ def _verify_qr(token: str) -> UUID:
         card_id=UUID(raw)
         supplied=base64.urlsafe_b64decode(signature+"="*((4-len(signature)%4)%4))
         expected=hmac.new(secret.encode(),raw.encode(),hashlib.sha256).digest()
-    except (ValueError,TypeError):
+    except (ValueError,TypeError,binascii.Error):
         raise HTTPException(400,"Invalid ID card QR credential.")
     if not hmac.compare_digest(supplied,expected):
         raise HTTPException(401,"Invalid ID card QR signature.")
