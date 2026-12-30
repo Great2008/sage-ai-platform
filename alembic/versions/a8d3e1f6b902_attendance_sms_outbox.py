@@ -18,6 +18,7 @@ def upgrade() -> None:
       institution_id uuid PRIMARY KEY REFERENCES public.institutions(id) ON DELETE RESTRICT,
       sms_on_arrival boolean NOT NULL DEFAULT false,
       sms_on_departure boolean NOT NULL DEFAULT false,
+      timezone_name varchar(64) NOT NULL DEFAULT 'Africa/Lagos',
       updated_by uuid,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
