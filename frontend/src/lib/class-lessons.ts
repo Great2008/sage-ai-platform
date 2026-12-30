@@ -40,7 +40,7 @@ export type ClassLearningActivity = {
 };
 
 export function getAvailableClassLessons(classId: string) {
-  return sageApiFetch<{ lessons: Array<Pick<ClassAssignedLesson, "lesson_id" | "title" | "subject" | "topic"> & { id: string; institution_id: string; version: { id: string; status: string; version_number: number } }> }>(
+  return sageApiFetch<{ lessons: Array<{ id: string; title: string; subject: string; topic: string; institution_id: string; version: { id: string; status: string; version_number: number } }> }>(
     `/api/v1/institutions/academic/classes/${encodeURIComponent(classId)}/available-lessons`,
   );
 }
