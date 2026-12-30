@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str | None = None
     # Keep stable across deployments; minimum 32 characters.
     SAGE_ID_QR_SECRET: str | None = None
+
+    # Selected transactional SMS gateway for Nigerian school notifications.
+    SMS_PROVIDER: str = "africas_talking"
+    AFRICASTALKING_USERNAME: str | None = None
+    AFRICASTALKING_API_KEY: str | None = None
+    AFRICASTALKING_SENDER_ID: str | None = None
+    AFRICASTALKING_BASE_URL: str = "https://api.africastalking.com/version1/messaging"
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     model_config = SettingsConfigDict(
