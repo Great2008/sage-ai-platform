@@ -99,10 +99,12 @@ export default function AttendancePage(){
       const detector=new Detector({formats:["qr_code"]});
       const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
       cameraStreamRef.current=stream;
+      setCameraActive(true);
+      await new Promise<void>(resolve=>window.requestAnimationFrame(()=>resolve()));
       if(!videoRef.current)throw new Error("Camera preview is unavailable.");
       videoRef.current.srcObject=stream;
       await videoRef.current.play();
-      scanActiveRef.current=true;setCameraActive(true);
+      scanActiveRef.current=true;
       const scan=async()=>{
         if(!scanActiveRef.current||!videoRef.current)return;
         try{
