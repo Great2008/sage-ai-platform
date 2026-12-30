@@ -49,6 +49,55 @@ def upgrade() -> None:
     CREATE INDEX reads_school_sms_wallet_ledger_school_time
       ON public.reads_school_sms_wallet_ledger(institution_id,created_at DESC);
 
+    CREATE TABLE public.reads_school_sms_purchase_intents (
+      reference varchar(160) PRIMARY KEY,
+      institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
+      units bigint NOT NULL CHECK (units BETWEEN 10 AND 100000),
+      amount_kobo bigint NOT NULL CHECK (amount_kobo=units*800),
+      status varchar(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','credited','failed')),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      credited_at timestamptz
+    );
+    GRANT SELECT, INSERT, UPDATE ON public.reads_school_sms_purchase_intents TO sage_app;
+    ALTER TABLE public.reads_school_sms_purchase_intents ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY reads_sms_purchase_school_admin ON public.reads_school_sms_purchase_intents
+      FOR ALL TO sage_app
+      USING (institution_id IN (SELECT institution_id FROM public.users
+        WHERE auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND is_active=true AND role='institution_admin'))
+      WITH CHECK (institution_id IN (SELECT institution_id FROM public.users
+        WHERE auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND is_active=true AND role='institution_admin'));
+
+    CREATE FUNCTION public.sage_credit_sms_wallet(p_reference text)
+    RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path=pg_catalog,public,pg_temp AS $sage$
+    DECLARE v_intent public.reads_school_sms_purchase_intents%ROWTYPE;
+    BEGIN
+      SELECT * INTO v_intent FROM public.reads_school_sms_purchase_intents
+        WHERE reference=p_reference FOR UPDATE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'sms_purchase_not_found' USING ERRCODE='P0002'; END IF;
+      IF v_intent.status='credited' THEN
+        RETURN (SELECT balance_units FROM public.reads_school_sms_wallets WHERE institution_id=v_intent.institution_id);
+      END IF;
+      INSERT INTO public.reads_school_sms_wallets(institution_id,balance_units)
+        VALUES(v_intent.institution_id,v_intent.units)
+      ON CONFLICT(institution_id) DO UPDATE
+        SET balance_units=public.reads_school_sms_wallets.balance_units+EXCLUDED.balance_units,
+            updated_at=now();
+      INSERT INTO public.reads_school_sms_wallet_ledger
+        (institution_id,entry_type,units,unit_price_kobo,reference,description)
+        VALUES(v_intent.institution_id,'purchase',v_intent.units,800,
+          'purchase:'||p_reference,'READS SMS units purchase')
+        ON CONFLICT(reference) DO NOTHING;
+      UPDATE public.reads_school_sms_purchase_intents
+        SET status='credited',credited_at=now() WHERE reference=p_reference;
+      RETURN (SELECT balance_units FROM public.reads_school_sms_wallets WHERE institution_id=v_intent.institution_id);
+    END
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_credit_sms_wallet(text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_credit_sms_wallet(text) TO sage_app;
+
     ALTER TABLE public.reads_attendance_sms_outbox
       ADD COLUMN sms_segments integer NOT NULL DEFAULT 1 CHECK (sms_segments BETWEEN 1 AND 20),
       ADD COLUMN charged_units integer NOT NULL DEFAULT 0 CHECK (charged_units >= 0),
@@ -117,6 +166,8 @@ def downgrade() -> None:
     ALTER TABLE public.reads_attendance_sms_outbox
       DROP COLUMN IF EXISTS recipient_name,DROP COLUMN IF EXISTS message_text,
       DROP COLUMN IF EXISTS charged_units,DROP COLUMN IF EXISTS sms_segments;
+    DROP FUNCTION IF EXISTS public.sage_credit_sms_wallet(text);
+    DROP TABLE IF EXISTS public.reads_school_sms_purchase_intents;
     DROP TABLE IF EXISTS public.reads_school_sms_wallet_ledger;
     DROP TABLE IF EXISTS public.reads_school_sms_wallets;
     DROP TABLE IF EXISTS public.reads_school_sms_recipients;
