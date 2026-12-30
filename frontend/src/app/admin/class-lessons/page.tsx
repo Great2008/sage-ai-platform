@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import { getAuthenticatedProfile } from "@/lib/api";
 import { getInstitutionClasses, type InstitutionClass } from "@/lib/institution-academics";
@@ -117,7 +117,7 @@ export default function ClassLessonsPage() {
             <div style={{ overflowX: "auto", marginTop: 18 }}>
               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 650 }}>
                 <thead><tr>{["Student", "Assigned", "Started", "Completed", "Last activity"].map((label) => <th key={label} style={th}>{label}</th>)}</tr></thead>
-                <tbody>{activity.students.map((student) => <>
+                <tbody>{activity.students.map((student) => <Fragment key={student.student_id}>
                   <tr key={student.student_id}>
                     <td style={td}><button type="button" aria-expanded={expandedStudentId === student.student_id} onClick={() => setExpandedStudentId((current) => current === student.student_id ? null : student.student_id)} style={studentButton}>{expandedStudentId === student.student_id ? "Hide" : "View"} · <b>{student.student_name}</b></button></td>
                     <td style={td}>{student.assigned_lessons}</td>
@@ -133,7 +133,7 @@ export default function ClassLessonsPage() {
                       <small style={{ color: "#6b6472" }}>{lesson.last_activity_at ? new Date(lesson.last_activity_at).toLocaleString() : "No activity yet"}</small>
                     </div>)}</div> : <p style={muted}>No lessons are currently assigned.</p>}
                   </td></tr>}
-                </>) )}
+                </Fragment>)}
                 {activity.students.length === 0 && <tr><td colSpan={5} style={td}>No active students are enrolled in this class.</td></tr>}</tbody>
               </table>
             </div>
