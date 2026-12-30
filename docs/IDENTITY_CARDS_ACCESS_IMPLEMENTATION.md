@@ -131,3 +131,12 @@ The initial identity, ID-card, safeguarding and attendance foundation was merged
 - Parent self-service UI is available under **SMS Preferences** for guardian/parent accounts.
 - OTP delivery requires the configured Africa's Talking transactional SMS credentials and approved sender ID, and consumes one unit from the school's prepaid SMS wallet. Definite provider rejections are refunded; ambiguous delivery outcomes remain charged to avoid free duplicate attempts. No production SMS has been sent as part of this build.
 - Migration `e8b4c2d7a901` depends on the SMS dispatch migration `d4a7c9e2f601`; both remain unapplied in production.
+
+
+## Printable READS identity cards (PR #34)
+
+- Active student and staff cards can be printed by school administrators; each card is prepared on demand so QR artwork is not generated for the entire school roster.
+- Parents, students and staff can print their own active digital card from My READS ID. The global parent family card remains one card for the parent across linked schools.
+- Cards print at standard ID-1 dimensions (85.6 × 54 mm) and include the owner's name, READS User ID, card number, card category, school/family identity and expiry state.
+- QR artwork is generated locally as SVG from the signed opaque card credential. The QR contains no personal information and is not sent to a third-party QR service.
+- The initial print template uses READS styling and the school name. Per-school logo, colour, approved-field and reverse-side customisation remain the next card-design enhancement.
