@@ -1,8 +1,6 @@
 """Internal durable dispatcher for prepaid school attendance SMS."""
-import hashlib
 import hmac
 import logging
-from datetime import datetime
 from typing import Any
 
 import httpx
@@ -81,17 +79,17 @@ def dispatch_attendance_sms(
                 awaiting_funds += 1
                 continue
 
-            try:
-                result = sms_gateway.send_transactional_sms(row["out_phone"], message)
-            except ValueError as exc:
+            if not sms_gateway.is_valid_nigerian_phone(row["out_phone"]):
                 db.execute(
                     text("SELECT public.sage_finish_attendance_sms(:id,'rejected',NULL,:error)"),
                     {"id": row["out_id"], "error": "invalid_recipient"},
                 )
                 db.commit()
                 rejected += 1
-                logger.warning("SMS recipient rejected by local validation: %s", type(exc).__name__)
                 continue
+
+            try:
+                result = sms_gateway.send_transactional_sms(row["out_phone"], message)
             except httpx.HTTPStatusError as exc:
                 if 400 <= exc.response.status_code < 500:
                     outcome = "rejected"
@@ -112,6 +110,16 @@ def dispatch_attendance_sms(
                 db.execute(
                     text("SELECT public.sage_finish_attendance_sms(:id,'uncertain',NULL,:error)"),
                     {"id": row["out_id"], "error": type(exc).__name__},
+                )
+                db.commit()
+                uncertain += 1
+                continue
+
+            except Exception as exc:
+                # Unexpected provider/response errors are ambiguous after submission.
+                db.execute(
+                    text("SELECT public.sage_finish_attendance_sms(:id,'uncertain',NULL,:error)"),
+                    {"id": row["out_id"], "error": type(exc).__name__[:80]},
                 )
                 db.commit()
                 uncertain += 1
