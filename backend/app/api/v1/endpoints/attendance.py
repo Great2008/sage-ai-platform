@@ -244,7 +244,7 @@ class SmsRecipientRequest(BaseModel):
     child_auth_user_id: UUID
     guardian_auth_user_id: UUID
     event_type: str = Field(pattern=r"^(arrived|departed)$")
-    phone_number: str = Field(pattern=r"^\\+234[789][01]\\d{8}$")
+    phone_number: str = Field(pattern=r"^\+234[789][01]\d{8}$")
     enabled: bool = True
     consent_confirmed: bool = False
 
