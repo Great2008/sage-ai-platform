@@ -30,7 +30,6 @@ export default function ClassLessonsPage() {
       if (profile.role !== "institution_admin" && profile.role !== "teacher") throw new Error("Class lesson management is available to institution administrators and teachers.");
       setRole(profile.role ?? "");
       setClasses(classResult.classes);
-      setLibrary(lessonResult.lessons.filter((item) => item.institution_id && item.version?.status === "published"));
       setClassId((current) => current || classResult.classes[0]?.id || "");
     } catch (err) { setError(err instanceof Error ? err.message : "Could not load class lessons."); }
     finally { setLoading(false); }
@@ -39,8 +38,8 @@ export default function ClassLessonsPage() {
   const loadClass = useCallback(async (id: string) => {
     if (!id) { setAssigned([]); setActivity(null); return; }
     try {
-      const [lessonResult, activityResult] = await Promise.all([getClassAssignedLessons(id), getClassLearningActivity(id)]);
-      setAssigned(lessonResult.lessons); setActivity(activityResult);
+      const [lessonResult, activityResult, availableResult] = await Promise.all([getClassAssignedLessons(id), getClassLearningActivity(id), getAvailableClassLessons(id)]);
+      setAssigned(lessonResult.lessons); setActivity(activityResult); setLibrary(availableResult.lessons);
     } catch (err) { setError(err instanceof Error ? err.message : "Could not load class activity."); }
   }, []);
 
