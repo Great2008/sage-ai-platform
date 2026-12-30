@@ -62,13 +62,15 @@ def require_active_family(db: Session, guardian_id: UUID, school_id: UUID) -> li
     return list(children)
 
 
-def audit_consent(db: Session, school_id: UUID, guardian_id: UUID, action: str, phone: str):
-    db.execute(text("""
-      INSERT INTO public.reads_id_card_events
-        (institution_id,actor_auth_user_id,event_type,outcome,details)
-      VALUES(:school,:guardian,'permission_changed','success',
-        jsonb_build_object('action',:action,'channel','attendance_sms','phone_suffix',right(:phone,4)))
-    """), {"school": school_id, "guardian": guardian_id, "action": action, "phone": phone})
+def audit_consent(db: Session, school_id: UUID, guardian_id: UUID, child_ids: list[UUID], action: str, phone: str, event_types: list[str]):
+    for child_id in child_ids:
+        for event_type in event_types:
+            db.execute(text("""
+              INSERT INTO public.reads_parent_sms_consent_events
+                (guardian_auth_user_id,child_auth_user_id,institution_id,event_type,action,phone_suffix)
+              VALUES(:guardian,:child,:school,:event,:action,:suffix)
+            """), {"guardian": guardian_id, "child": child_id, "school": school_id,
+                   "event": event_type, "action": action, "suffix": phone[-4:] if phone else "****"})
 
 
 @router.get("/parent/sms-preferences")
@@ -177,7 +179,7 @@ def confirm_parent_phone(body: PhoneVerificationConfirm, db: Session = Depends(g
                     AND child_auth_user_id=:child AND event_type=:event
                 """), {"school": body.institution_id, "guardian": actor.auth_user_id,
                        "child": child_id, "event": event_type})
-    audit_consent(db, body.institution_id, actor.auth_user_id, "parent_sms_consent_updated", body.phone_number)
+audit_consent(db, body.institution_id, actor.auth_user_id, children, "consented", body.phone_number, (["arrived"] if body.arrival else []) + (["departed"] if body.departure else []))
     db.commit()
     return {"verified": True, "children_updated": len(children), "arrival": body.arrival, "departure": body.departure}
 
@@ -204,6 +206,6 @@ def withdraw_parent_sms_consent(body: ParentSmsPreferences, db: Session = Depend
                 AND child_auth_user_id=:child AND event_type=:event
             """), {"school": body.institution_id, "guardian": actor.auth_user_id,
                    "child": child_id, "event": event_type})
-    audit_consent(db, body.institution_id, actor.auth_user_id, "parent_sms_consent_withdrawn", "")
+audit_consent(db, body.institution_id, actor.auth_user_id, children, "withdrawn", "", events)
     db.commit()
     return {"withdrawn": True, "children_updated": len(children), "events": events}
