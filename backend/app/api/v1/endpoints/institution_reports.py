@@ -20,7 +20,10 @@ router = APIRouter()
 
 
 def _validate_report_dates(from_date: date | None, to_date: date | None) -> None:
-    _validate_report_dates(from_date, to_date)
+    if from_date and to_date and to_date < from_date:
+        raise HTTPException(status_code=422, detail="The end date must not be before the start date.")
+    if from_date and to_date and (to_date - from_date).days > 365:
+        raise HTTPException(status_code=422, detail="Report date ranges cannot exceed 366 days.")
 
 
 def _report_actor(db: Session) -> User:
