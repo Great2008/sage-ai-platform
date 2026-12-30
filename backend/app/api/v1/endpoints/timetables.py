@@ -3,12 +3,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.institution_academics import _actor
 from app.core.security import get_authenticated_db
-from app.models.identity import User
 from app.models.institution_academics import (
     AcademicSession, AcademicTimetable, InstitutionClass,
     StudentEnrolment, TeachingAssignment, TimetableSlot,
@@ -72,22 +72,6 @@ def _timetable_json(item: AcademicTimetable, slot_count: int | None = None) -> d
     if slot_count is not None:
         result["slot_count"] = slot_count
     return result
-
-
-def _slot_json(slot: TimetableSlot, assignment: TeachingAssignment, teacher_name: str) -> dict:
-    return {
-        "id": str(slot.id),
-        "timetable_id": str(slot.timetable_id),
-        "teaching_assignment_id": str(slot.teaching_assignment_id),
-        "subject": assignment.subject,
-        "teacher_user_id": str(assignment.teacher_user_id),
-        "teacher_name": teacher_name,
-        "day_of_week": slot.day_of_week,
-        "starts_at": slot.starts_at.strftime("%H:%M"),
-        "ends_at": slot.ends_at.strftime("%H:%M"),
-        "room": slot.room,
-        "lesson_topic": slot.lesson_topic,
-    }
 
 
 def _can_view_class(db: Session, actor, class_id: UUID) -> bool:
@@ -188,15 +172,23 @@ def get_timetable(timetable_id: UUID, db: Session = Depends(get_authenticated_db
         raise HTTPException(404, "Timetable not found.")
     if actor.role != "institution_admin" and item.status != "published":
         raise HTTPException(404, "Published timetable not found.")
-    rows = db.query(TimetableSlot, TeachingAssignment,).join(
-        TeachingAssignment, TeachingAssignment.id == TimetableSlot.teaching_assignment_id
-    ).filter(TimetableSlot.timetable_id == item.id).order_by(
-        TimetableSlot.day_of_week, TimetableSlot.starts_at
-    ).all()
-    slots = []
-    for slot, assignment in rows:
-        teacher = db.query(User).filter(User.id == assignment.teacher_user_id).one()
-        slots.append(_slot_json(slot, assignment, teacher.full_name))
+    rows = db.execute(
+        text("SELECT * FROM public.sage_get_timetable_slots(:timetable_id)"),
+        {"timetable_id": item.id},
+    ).mappings().all()
+    slots = [{
+        "id": str(row["out_slot_id"]),
+        "timetable_id": str(item.id),
+        "teaching_assignment_id": str(row["out_teaching_assignment_id"]),
+        "subject": row["out_subject"],
+        "teacher_user_id": str(row["out_teacher_user_id"]),
+        "teacher_name": row["out_teacher_name"],
+        "day_of_week": row["out_day_of_week"],
+        "starts_at": row["out_starts_at"].strftime("%H:%M"),
+        "ends_at": row["out_ends_at"].strftime("%H:%M"),
+        "room": row["out_room"],
+        "lesson_topic": row["out_lesson_topic"],
+    } for row in rows]
     return {"timetable": _timetable_json(item, len(slots)), "slots": slots}
 
 
