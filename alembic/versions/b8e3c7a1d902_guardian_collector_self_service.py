@@ -4,7 +4,7 @@ from typing import Sequence, Union
 from alembic import op
 
 revision: str = "b8e3c7a1d902"
-down_revision: Union[str, Sequence[str], None] = "d4a7c9e2f601"
+down_revision: Union[str, Sequence[str], None] = "d8f3a1c6e902"
 branch_labels = None
 depends_on = None
 
