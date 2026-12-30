@@ -1,0 +1,82 @@
+"""Parent-controlled SMS phone verification and consent.
+
+Revision ID: e8b4c2d7a901
+Revises: d4a7c9e2f601
+"""
+from typing import Sequence, Union
+from alembic import op
+
+revision: str = "e8b4c2d7a901"
+down_revision: Union[str, Sequence[str], None] = "d4a7c9e2f601"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    op.execute("""
+    CREATE TABLE public.reads_parent_sms_verifications (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      guardian_auth_user_id uuid NOT NULL,
+      institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
+      phone_number varchar(24) NOT NULL,
+      code_hash char(64) NOT NULL,
+      expires_at timestamptz NOT NULL,
+      attempts integer NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
+      last_sent_at timestamptz NOT NULL DEFAULT now(),
+      verified_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX reads_parent_sms_verification_lookup
+      ON public.reads_parent_sms_verifications(guardian_auth_user_id,institution_id,created_at DESC);
+
+    CREATE TABLE public.reads_parent_sms_consents (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      guardian_auth_user_id uuid NOT NULL,
+      child_auth_user_id uuid NOT NULL,
+      institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
+      phone_number varchar(24) NOT NULL,
+      event_type varchar(16) NOT NULL CHECK (event_type IN ('arrived','departed')),
+      consented_at timestamptz NOT NULL DEFAULT now(),
+      withdrawn_at timestamptz,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE(institution_id,guardian_auth_user_id,child_auth_user_id,event_type)
+    );
+    CREATE INDEX reads_parent_sms_consents_guardian
+      ON public.reads_parent_sms_consents(guardian_auth_user_id,institution_id);
+
+    GRANT SELECT, INSERT, UPDATE ON public.reads_parent_sms_verifications TO sage_app;
+    GRANT SELECT, INSERT, UPDATE ON public.reads_parent_sms_consents TO sage_app;
+    ALTER TABLE public.reads_parent_sms_verifications ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.reads_parent_sms_consents ENABLE ROW LEVEL SECURITY;
+
+    CREATE POLICY reads_parent_sms_verification_owner ON public.reads_parent_sms_verifications
+      FOR ALL TO sage_app
+      USING (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true))
+      WITH CHECK (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true));
+
+    CREATE POLICY reads_parent_sms_consent_owner ON public.reads_parent_sms_consents
+      FOR ALL TO sage_app
+      USING (
+        guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND EXISTS (SELECT 1 FROM public.reads_guardian_school_access ga
+          WHERE ga.guardian_auth_user_id=reads_parent_sms_consents.guardian_auth_user_id
+            AND ga.child_auth_user_id=reads_parent_sms_consents.child_auth_user_id
+            AND ga.institution_id=reads_parent_sms_consents.institution_id
+            AND ga.status='active')
+      )
+      WITH CHECK (
+        guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND EXISTS (SELECT 1 FROM public.reads_guardian_school_access ga
+          WHERE ga.guardian_auth_user_id=reads_parent_sms_consents.guardian_auth_user_id
+            AND ga.child_auth_user_id=reads_parent_sms_consents.child_auth_user_id
+            AND ga.institution_id=reads_parent_sms_consents.institution_id
+            AND ga.status='active')
+      );
+    """)
+
+
+def downgrade() -> None:
+    op.execute("""
+    DROP TABLE IF EXISTS public.reads_parent_sms_consents;
+    DROP TABLE IF EXISTS public.reads_parent_sms_verifications;
+    """)
