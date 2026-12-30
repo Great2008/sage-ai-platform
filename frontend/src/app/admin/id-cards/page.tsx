@@ -12,6 +12,7 @@ type Branding = {display_name:string|null;logo_url:string|null;primary_color:str
 type PrintableCard = Card & {qr_svg_data_uri:string;logo_url:string|null;primary_color:string;accent_color:string;show_reads_user_id:boolean;show_card_number:boolean;show_expiry:boolean};
 type CollectorRequest = {id:string;child_name:string|null;collector_name:string|null;valid_from:string;valid_until:string;max_uses:number;uses:number;status:string};
 type TemporaryStaffCredential = {id:string;subject_name:string;valid_from:string;valid_until:string;max_uses:number|null;uses:number;status:string;permissions:{services?:string[]};created_at:string};
+type CollectorVerification = {authorization_id:string;challenge_id:string;collector_name:string;child_user_id:string;child_reads_user_id:string;child_name:string;uses_remaining:number;valid_until:string;handover_required:boolean};
 const SERVICES = [
   ["attendance","Attendance"],["library","Library"],["examinations","Examination verification"],
   ["facilities","School facilities"],["learning_resources","Learning resources"],
@@ -44,6 +45,9 @@ export default function IdCardsPage() {
   const [verifyService,setVerifyService]=useState("attendance");
   const [verification,setVerification]=useState<{full_name:string;category:string;service_code:string;children?:{user_id:string;full_name:string;reads_user_id:string|null;pickup_challenge_id?:string|null}[]}|null>(null);
   const [confirmedPickup,setConfirmedPickup]=useState<Record<string,boolean>>({});
+  const [collectorCredential,setCollectorCredential]=useState("");
+  const [collectorChildReadsId,setCollectorChildReadsId]=useState("");
+  const [collectorVerification,setCollectorVerification]=useState<CollectorVerification|null>(null);
 
   const load=useCallback(async()=>{
     setError("");
@@ -122,6 +126,31 @@ export default function IdCardsPage() {
       setConfirmedPickup(current=>({...current,[child.user_id]:true}));
       setNotice("Handover confirmed and recorded for "+child.full_name+".");
     }catch(e){setError(e instanceof Error?e.message:"Could not confirm child handover.");}
+    finally{setBusy(false);}
+  }
+
+  async function verifyCollector(){
+    setBusy(true);setError("");setNotice("");setCollectorVerification(null);
+    try{
+      const result=await sageApiFetch<CollectorVerification>("/api/v1/identity/verify-collector",{
+        method:"POST",body:JSON.stringify({credential:collectorCredential.trim(),child_reads_user_id:collectorChildReadsId.trim().toUpperCase()}),
+      });
+      setCollectorVerification(result);setCollectorCredential("");setCollectorChildReadsId("");
+    }catch(e){setError(e instanceof Error?e.message:"Could not verify collector authorisation.");}
+    finally{setBusy(false);}
+  }
+
+  async function confirmCollectorHandover(){
+    if(!collectorVerification)return;
+    if(!window.confirm("Confirm safe handover of "+collectorVerification.child_name+" to "+collectorVerification.collector_name+"?"))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      const result=await sageApiFetch<{handover_confirmed:boolean;uses_remaining:number;authorization_status:string}>("/api/v1/identity/confirm-pickup",{
+        method:"POST",body:JSON.stringify({authorization_id:collectorVerification.authorization_id,challenge_id:collectorVerification.challenge_id,confirmed:true}),
+      });
+      setNotice("Handover confirmed. "+result.uses_remaining+" authorised use(s) remain.");
+      setCollectorVerification(null);
+    }catch(e){setError(e instanceof Error?e.message:"Could not confirm collector handover.");}
     finally{setBusy(false);}
   }
 
@@ -215,6 +244,22 @@ export default function IdCardsPage() {
           <button type="button" disabled={busy||!verifyUserId.trim()||verifyPin.length<6} onClick={()=>void verifyCardless()} style={primary}>{busy?"Verifying…":"Verify identity"}</button>
           {verification&&<div role="status" style={{marginTop:14,padding:13,background:"#edf7f0",borderRadius:10,color:"#176b40"}}><strong>Identity verified</strong><p style={{margin:"5px 0 0"}}>{verification.full_name} · {verification.category} · {verification.service_code}</p>
             {verification.category==="parent"&&<div style={{marginTop:10}}><strong>Children authorised at this school</strong>{verification.children?.length?verification.children.map(child=><div key={child.user_id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",margin:"8px 0"}}><span>{child.full_name}{child.reads_user_id?" · "+child.reads_user_id:""}</span>{verification.service_code==="child_pickup"&&<button type="button" disabled={busy||confirmedPickup[child.user_id]||!child.pickup_challenge_id} style={confirmedPickup[child.user_id]?secondary:primary} onClick={()=>void confirmParentPickup(child)}>{confirmedPickup[child.user_id]?"Handover recorded":"Confirm handover"}</button>}</div>):<p>No active child links were found for this school.</p>}</div>}
+          </div>}
+        </section>
+
+        <section style={panel}>
+          <h2 style={heading}>Verify an authorised child collector</h2>
+          <p style={muted}>The collector must present the one-time credential issued by the parent and the child's READS User ID. Verification creates a two-minute handover challenge; staff must separately confirm the handover.</p>
+          <div style={fields}>
+            <label style={field}>Collector credential<input style={input} type="password" autoComplete="off" value={collectorCredential} onChange={e=>setCollectorCredential(e.target.value)} placeholder="Paste collector credential"/></label>
+            <label style={field}>Child READS User ID<input style={input} value={collectorChildReadsId} onChange={e=>setCollectorChildReadsId(e.target.value.toUpperCase())} placeholder="RDS-XXXXXXXXXX"/></label>
+          </div>
+          <button type="button" disabled={busy||collectorCredential.trim().length<32||!/^RDS-[A-F0-9]{10}$/.test(collectorChildReadsId.trim())} onClick={()=>void verifyCollector()} style={primary}>Verify collector</button>
+          {collectorVerification&&<div style={{marginTop:14,padding:14,background:"#edf7f0",borderRadius:10,color:"#176b40"}}>
+            <strong>Collector verified — handover not yet complete</strong>
+            <p style={{margin:"6px 0"}}>{collectorVerification.collector_name} is authorised to collect {collectorVerification.child_name}.</p>
+            <p style={muted}>Valid until {new Date(collectorVerification.valid_until).toLocaleString()} · {collectorVerification.uses_remaining} use(s) remaining before this handover.</p>
+            <button type="button" disabled={busy} style={primary} onClick={()=>void confirmCollectorHandover()}>Confirm safe handover</button>
           </div>}
         </section>
 
