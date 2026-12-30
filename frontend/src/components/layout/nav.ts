@@ -18,6 +18,7 @@ const INSTITUTION: NavItem = { href: "/admin/institutions", label: "My school", 
 const INSTITUTIONS: NavItem = { href: "/admin/institutions", label: "Institutions", hint: "All registered schools", Icon: Building2 };
 const ACADEMIC_REVIEW: NavItem = { href: "/admin/academic-review", label: "Assessment Review", hint: "Check assessment evidence", Icon: ShieldCheck };
 const PARENT_SMS: NavItem = { href: "/parent/sms", label: "SMS Preferences", hint: "Manage family arrival and departure updates", Icon: Bell };
+const PARENT_COLLECTORS: NavItem = { href: "/parent/collectors", label: "Child Collectors", hint: "Authorise temporary child collectors", Icon: ShieldCheck };
 const SETTINGS: NavItem = { href: "/settings", label: "Settings", hint: "Your account", Icon: Settings };
 
 export function navFor(role: string | null): NavItem[] {
@@ -26,7 +27,7 @@ export function navFor(role: string | null): NavItem[] {
     case "teacher": return [HOME, MY_ID, ATTENDANCE, PICKUP, STUDIO, SETTINGS];
     case "sage_superadmin": return [HOME, MY_ID, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
     case "guardian":
-    case "parent": return [HOME, MY_ID, PARENT_SMS, SETTINGS];
+    case "parent": return [HOME, MY_ID, PARENT_SMS, PARENT_COLLECTORS, SETTINGS];
     default: return [HOME, MY_ID, SETTINGS];
   }
 }
