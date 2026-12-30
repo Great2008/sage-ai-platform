@@ -79,6 +79,50 @@ def _assignment_json(item: ClassLessonAssignment, lesson: Lesson, version: Lesso
     }
 
 
+@router.get("/classes/{class_id}/available-lessons")
+def list_available_class_lessons(class_id: UUID, db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db)
+    _class_access(db, actor, class_id)
+    query = db.query(Lesson, LessonVersion).join(
+        LessonVersion, LessonVersion.lesson_id == Lesson.id
+    ).filter(
+        Lesson.institution_id == actor.institution_id,
+        Lesson.is_active.is_(True),
+        Lesson.publication_scope == "institution",
+        LessonVersion.status == "published",
+    )
+    if actor.role == "teacher":
+        subjects = db.query(TeachingAssignment.subject).filter(
+            TeachingAssignment.class_id == class_id,
+            TeachingAssignment.teacher_user_id == actor.id,
+            TeachingAssignment.is_active.is_(True),
+        ).all()
+        subject_names = [row[0] for row in subjects]
+        if not subject_names:
+            return {"lessons": []}
+        query = query.filter(Lesson.subject.in_(subject_names))
+    rows = query.order_by(Lesson.updated_at.desc(), LessonVersion.version_number.desc()).all()
+    latest = {}
+    for lesson, version in rows:
+        latest.setdefault(lesson.id, (lesson, version))
+    existing_ids = {
+        row[0] for row in db.query(ClassLessonAssignment.lesson_id).filter(
+            ClassLessonAssignment.class_id == class_id,
+            ClassLessonAssignment.is_active.is_(True),
+        ).all()
+    }
+    lessons = []
+    for lesson, version in latest.values():
+        if lesson.id in existing_ids:
+            continue
+        lessons.append({
+            "id": str(lesson.id), "title": lesson.title, "subject": lesson.subject,
+            "topic": lesson.topic, "institution_id": str(lesson.institution_id),
+            "version": {"id": str(version.id), "status": version.status, "version_number": version.version_number},
+        })
+    return {"lessons": lessons}
+
+
 @router.get("/classes/{class_id}/lessons")
 def list_class_lessons(class_id: UUID, db: Session = Depends(get_authenticated_db)):
     actor = _actor(db)
