@@ -206,7 +206,10 @@ def record_attendance(body: AttendanceRecordRequest, db: Session = Depends(get_a
            "event":body.event_type,"actor":actor.auth_user_id,"source":body.source,"batch":batch})
         created.append({"event_id":str(event_id),"student_auth_user_id":str(student_id)})
     notification_count=0
-    if sms_enabled and created:
+    wallet_balance = db.execute(text("""SELECT coalesce(balance_units,0)
+      FROM public.reads_school_sms_wallets WHERE institution_id=:school"""),
+      {"school":actor.institution_id}).scalar() or 0
+    if sms_enabled and created and wallet_balance > 0:
         inserted=db.execute(text("""
           INSERT INTO public.reads_attendance_sms_outbox
             (family_batch_id,institution_id,guardian_auth_user_id,event_type,status,recipient_phone)
@@ -231,7 +234,7 @@ def record_attendance(body: AttendanceRecordRequest, db: Session = Depends(get_a
     db.commit()
     return {"recorded":created,"skipped_duplicates":len(ids)-len(created),
             "sms_enabled":sms_enabled,"family_sms_notifications_created":notification_count,
-            "sms_status":"queued_for_delivery" if sms_enabled else "disabled_by_school"}
+            "sms_status":"queued_for_delivery" if sms_enabled and wallet_balance > 0 else ("blocked_sms_units_exhausted" if sms_enabled else "disabled_by_school")}
 
 
 
