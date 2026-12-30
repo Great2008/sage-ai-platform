@@ -131,6 +131,37 @@ def upgrade() -> None:
             AND ga.status='active')
       );
 
+    CREATE FUNCTION public.sage_revoke_parent_sms_on_access_change()
+    RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path=pg_catalog,public,pg_temp AS $sage$
+    BEGIN
+      IF OLD.status='active' AND NEW.status<>'active' THEN
+        INSERT INTO public.reads_parent_sms_consent_events
+          (guardian_auth_user_id,child_auth_user_id,institution_id,event_type,action,phone_suffix)
+        SELECT guardian_auth_user_id,child_auth_user_id,institution_id,event_type,'withdrawn',right(phone_number,4)
+        FROM public.reads_parent_sms_consents
+        WHERE guardian_auth_user_id=NEW.guardian_auth_user_id
+          AND child_auth_user_id=NEW.child_auth_user_id
+          AND institution_id=NEW.institution_id AND withdrawn_at IS NULL;
+        UPDATE public.reads_parent_sms_consents
+          SET withdrawn_at=now(),updated_at=now()
+        WHERE guardian_auth_user_id=NEW.guardian_auth_user_id
+          AND child_auth_user_id=NEW.child_auth_user_id
+          AND institution_id=NEW.institution_id AND withdrawn_at IS NULL;
+        UPDATE public.reads_school_sms_recipients
+          SET enabled=false,consent_confirmed=false,updated_by=NEW.guardian_auth_user_id,updated_at=now()
+        WHERE guardian_auth_user_id=NEW.guardian_auth_user_id
+          AND child_auth_user_id=NEW.child_auth_user_id
+          AND institution_id=NEW.institution_id;
+      END IF;
+      RETURN NEW;
+    END
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_revoke_parent_sms_on_access_change() FROM PUBLIC;
+    CREATE TRIGGER reads_parent_sms_revoke_on_guardian_unlink
+      AFTER UPDATE OF status ON public.reads_guardian_school_access
+      FOR EACH ROW EXECUTE FUNCTION public.sage_revoke_parent_sms_on_access_change();
+
     CREATE FUNCTION public.sage_refund_parent_verification_sms(p_school uuid,p_reference text)
     RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
     SET search_path=pg_catalog,public,pg_temp AS $sage$
@@ -194,6 +225,8 @@ def downgrade() -> None:
     op.execute("""
     DROP POLICY IF EXISTS reads_parent_sms_recipients_owner ON public.reads_school_sms_recipients;
     DROP POLICY IF EXISTS reads_guardian_school_access_parent_self ON public.reads_guardian_school_access;
+    DROP TRIGGER IF EXISTS reads_parent_sms_revoke_on_guardian_unlink ON public.reads_guardian_school_access;
+    DROP FUNCTION IF EXISTS public.sage_revoke_parent_sms_on_access_change();
     DROP FUNCTION IF EXISTS public.sage_parent_sms_children(uuid);
     DROP FUNCTION IF EXISTS public.sage_parent_sms_schools();
     DROP FUNCTION IF EXISTS public.sage_refund_parent_verification_sms(uuid,text);
