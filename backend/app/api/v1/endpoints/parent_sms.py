@@ -73,6 +73,23 @@ def audit_consent(db: Session, school_id: UUID, guardian_id: UUID, child_ids: li
                    "event": event_type, "action": action, "suffix": phone[-4:] if phone else "****"})
 
 
+@router.get("/parent/sms-schools")
+def get_parent_sms_schools(db: Session = Depends(get_authenticated_db)):
+    actor = guardian_actor(db)
+    rows = db.execute(text("""
+      SELECT i.id AS institution_id,i.name,
+             count(DISTINCT ga.child_auth_user_id) AS child_count
+      FROM public.reads_guardian_school_access ga
+      JOIN public.institutions i ON i.id=ga.institution_id
+      JOIN public.users child ON child.auth_user_id=ga.child_auth_user_id
+      WHERE ga.guardian_auth_user_id=:guardian AND ga.status='active'
+        AND child.is_active=true AND child.role='student'
+      GROUP BY i.id,i.name ORDER BY i.name
+    """), {"guardian": actor.auth_user_id}).mappings().all()
+    return {"schools": [{"institution_id": str(row["institution_id"]),
+                         "name": row["name"], "child_count": row["child_count"]} for row in rows]}
+
+
 @router.get("/parent/sms-preferences")
 def get_parent_sms_preferences(institution_id: UUID, db: Session = Depends(get_authenticated_db)):
     actor = guardian_actor(db)
