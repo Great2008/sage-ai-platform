@@ -140,3 +140,11 @@ The initial identity, ID-card, safeguarding and attendance foundation was merged
 - Cards print at standard ID-1 dimensions (85.6 × 54 mm) and include the owner's name, READS User ID, card number, card category, school/family identity and expiry state.
 - QR artwork is generated locally as SVG from the signed opaque card credential. The QR contains no personal information and is not sent to a third-party QR service.
 - The initial print template uses READS styling and the school name. Per-school logo, colour, approved-field and reverse-side customisation remain the next card-design enhancement.
+
+
+## School ID card branding (PR #35)
+
+- Each school can set a printed display name, HTTPS logo URL, primary and accent colours, and visibility for the READS User ID, card number and expiry date.
+- The full name, card category, school name and secure QR credential remain mandatory; schools cannot add sensitive personal fields such as addresses, phone numbers or dates of birth.
+- Branding is tenant-scoped. School administrators can edit their own school's branding; card owners can read only the branding attached to their active school card or guardian-school relationship.
+- The parent family card remains a global READS identity card and uses the standard READS appearance rather than belonging to one school.
