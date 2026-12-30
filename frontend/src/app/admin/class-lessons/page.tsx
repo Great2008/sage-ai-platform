@@ -7,7 +7,9 @@ import { getInstitutionClasses, type InstitutionClass } from "@/lib/institution-
 import { assignLessonToClass, getClassAssignedLessons, getClassLearningActivity, getAvailableClassLessons, type ClassAssignedLesson, type ClassLearningActivity } from "@/lib/class-lessons";
 import { BookOpen, RefreshCw, Users } from "lucide-react";
 
-type AssignableLesson = { id: string; title: string; subject: string; topic: string; institution_id: string; version: { status: string } };\n\nexport default function ClassLessonsPage() {
+type AssignableLesson = { id: string; title: string; subject: string; topic: string; institution_id: string; version: { status: string } };
+
+export default function ClassLessonsPage() {
   const [role, setRole] = useState("");
   const [classes, setClasses] = useState<InstitutionClass[]>([]);
   const [classId, setClassId] = useState("");
