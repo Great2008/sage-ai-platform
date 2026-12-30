@@ -15,7 +15,7 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("""
-    CREATE TABLE public.institution_assessments (
+    ALTER TABLE public.teaching_assignments\n      ADD CONSTRAINT uq_teaching_assignments_scope\n      UNIQUE (id,institution_id,class_id,subject);\n\n    CREATE TABLE public.institution_assessments (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
       class_id uuid NOT NULL,
@@ -24,7 +24,7 @@ def upgrade() -> None:
       title varchar(200) NOT NULL CHECK (length(btrim(title)) BETWEEN 3 AND 200),
       subject varchar(150) NOT NULL CHECK (length(btrim(subject)) BETWEEN 2 AND 150),
       instructions varchar(2000),
-      questions jsonb NOT NULL CHECK (jsonb_typeof(questions) = 'array' AND jsonb_array_length(questions) BETWEEN 3 AND 50),
+      questions jsonb NOT NULL CHECK (CASE WHEN jsonb_typeof(questions) = 'array' THEN jsonb_array_length(questions) BETWEEN 3 AND 50 ELSE false END),
       opens_at timestamptz NOT NULL DEFAULT now(),
       due_at timestamptz NOT NULL,
       max_attempts integer NOT NULL DEFAULT 1 CHECK (max_attempts BETWEEN 1 AND 5),
@@ -46,7 +46,7 @@ def upgrade() -> None:
       assessment_id uuid NOT NULL,
       institution_id uuid NOT NULL,
       class_id uuid NOT NULL,
-      student_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+      student_user_id uuid NOT NULL,
       attempt_number integer NOT NULL CHECK (attempt_number BETWEEN 1 AND 5),
       answers jsonb NOT NULL CHECK (jsonb_typeof(answers) = 'object'),
       score numeric(5,2) NOT NULL CHECK (score BETWEEN 0 AND 100),
