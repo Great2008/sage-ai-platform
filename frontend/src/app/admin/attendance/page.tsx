@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import { getAuthenticatedProfile, sageApiFetch } from "@/lib/api";
 
@@ -8,6 +8,9 @@ type Student={auth_user_id:string;full_name:string;email:string;reads_user_id:st
 type Settings={sms_on_arrival:boolean;sms_on_departure:boolean;timezone_name:string};
 type SmsRecipient={child_auth_user_id:string;child_name:string;guardian_auth_user_id:string;guardian_name:string;event_type:"arrived"|"departed";phone_number:string|null;enabled:boolean;consent_confirmed:boolean};
 type Wallet={balance_units:number;unit_price_ngn:number;recent_transactions:{entry_type:string;units:number;description:string;created_at:string}[]};
+type QRDetection={rawValue:string};
+type QRDetector={detect:(source:CanvasImageSource)=>Promise<QRDetection[]>};
+type QRDetectorConstructor=new(options?:{formats?:string[]})=>QRDetector;
 
 export default function AttendancePage(){
   const [role,setRole]=useState<string|null>(null);
@@ -18,6 +21,10 @@ export default function AttendancePage(){
   const [eventType,setEventType]=useState<"arrived"|"departed">("arrived");
   const [source,setSource]=useState<"manual"|"id_card">("manual");
   const [qrToken,setQrToken]=useState("");
+  const [cameraActive,setCameraActive]=useState(false);
+  const videoRef=useRef<HTMLVideoElement|null>(null);
+  const cameraStreamRef=useRef<MediaStream|null>(null);
+  const scanActiveRef=useRef(false);
   const [settings,setSettings]=useState<Settings>({sms_on_arrival:false,sms_on_departure:false,timezone_name:"Africa/Lagos"});
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -68,6 +75,54 @@ export default function AttendancePage(){
   },[query]);
   const visible=students;
 
+  const stopCamera=useCallback(()=>{
+    scanActiveRef.current=false;
+    cameraStreamRef.current?.getTracks().forEach(track=>track.stop());
+    cameraStreamRef.current=null;
+    if(videoRef.current)videoRef.current.srcObject=null;
+    setCameraActive(false);
+  },[]);
+  useEffect(()=>()=>stopCamera(),[stopCamera]);
+
+  async function startCamera(){
+    setError("");setNotice("");
+    const Detector=(window as Window&{BarcodeDetector?:QRDetectorConstructor}).BarcodeDetector;
+    if(!Detector){
+      setError("Live QR scanning is not supported by this browser. Use a USB/Bluetooth QR scanner or paste the QR credential instead.");
+      return;
+    }
+    if(!navigator.mediaDevices?.getUserMedia){
+      setError("Camera access is unavailable. Use a QR scanner or paste the QR credential.");
+      return;
+    }
+    try{
+      const detector=new Detector({formats:["qr_code"]});
+      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+      cameraStreamRef.current=stream;
+      if(!videoRef.current)throw new Error("Camera preview is unavailable.");
+      videoRef.current.srcObject=stream;
+      await videoRef.current.play();
+      scanActiveRef.current=true;setCameraActive(true);
+      const scan=async()=>{
+        if(!scanActiveRef.current||!videoRef.current)return;
+        try{
+          const results=await detector.detect(videoRef.current);
+          const token=results.find(item=>item.rawValue)?.rawValue;
+          if(token){
+            setQrToken(token);stopCamera();
+            setNotice("QR credential captured. Verify the card to select the student.");
+            return;
+          }
+        }catch{/* Keep scanning; the next video frame may decode correctly. */}
+        if(scanActiveRef.current)window.requestAnimationFrame(()=>void scan());
+      };
+      window.requestAnimationFrame(()=>void scan());
+    }catch(e){
+      stopCamera();
+      setError(e instanceof Error?"Could not start camera: "+e.message:"Could not start the camera.");
+    }
+  }
+
   async function chooseStudent(student:Student){
     setError("");setNotice("");
     try{
@@ -81,6 +136,7 @@ export default function AttendancePage(){
   }
 
   async function scanCard(){
+    stopCamera();
     setBusy(true);setError("");setNotice("");
     try{
       const result=await sageApiFetch<{student:{auth_user_id:string;full_name:string};family_students:Student[];family_selection_required:boolean}>("/api/v1/attendance/scan",{
@@ -194,9 +250,17 @@ export default function AttendancePage(){
           <label style={field}>Search students<input style={input} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search name or READS User ID"/></label>
         </div>
         <div style={scanRow}>
-          <label style={{...field,flex:1}}>Scan or paste student QR credential<input style={input} value={qrToken} onChange={e=>setQrToken(e.target.value)} placeholder="Scan QR with reader or paste QR token"/></label>
+          <label style={{...field,flex:1}}>Student QR credential<input style={input} value={qrToken} onChange={e=>setQrToken(e.target.value)} placeholder="Scan with a camera/QR reader or paste token"/></label>
+          <button type="button" disabled={busy||cameraActive} onClick={()=>void startCamera()} style={secondary}>Start camera</button>
           <button type="button" disabled={busy||qrToken.trim().length<40} onClick={()=>void scanCard()} style={primary}>Verify card</button>
         </div>
+        {cameraActive&&<div style={cameraPanel}>
+          <video ref={videoRef} autoPlay playsInline muted style={cameraVideo}/>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+            <span style={muted}>Hold the student's QR code inside the camera view.</span>
+            <button type="button" style={secondary} onClick={stopCamera}>Stop camera</button>
+          </div>
+        </div>}
         <div style={studentList}>
           {visible.length?visible.map(student=><button key={student.auth_user_id} type="button" disabled={busy} onClick={()=>void chooseStudent(student)} style={studentButton}>
             <span><strong>{student.full_name}</strong><small>{student.reads_user_id||student.email}</small></span>
