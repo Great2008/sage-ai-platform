@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.api.v1.endpoints import attendance
+from app.services.sms_gateway import build_attendance_message
 
 
 class AttendanceRequestTests(unittest.TestCase):
@@ -27,6 +28,21 @@ class AttendanceRequestTests(unittest.TestCase):
         config = AttendanceSettingsRequest(sms_on_arrival=True, sms_on_departure=False)
         self.assertTrue(config.sms_on_arrival)
         self.assertFalse(config.sms_on_departure)
+
+    def test_family_sms_combines_siblings_in_one_message(self):
+        message = build_attendance_message("Greenfield School", ["Ada", "David", "Peter"], "departed")
+        self.assertEqual(
+            message,
+            "READS: Ada, David and Peter have been signed out of Greenfield School.",
+        )
+
+    def test_single_child_sms_uses_singular_grammar(self):
+        message = build_attendance_message("Greenfield School", ["Ada"], "arrived")
+        self.assertEqual(message, "READS: Ada has arrived at Greenfield School.")
+
+    def test_family_sms_rejects_empty_child_list(self):
+        with self.assertRaises(ValueError):
+            build_attendance_message("Greenfield School", [], "arrived")
 
     def test_qr_verification_rejects_malformed_credentials(self):
         with patch("app.core.config.get_settings", return_value=SimpleNamespace(SAGE_ID_QR_SECRET="s" * 48)):
