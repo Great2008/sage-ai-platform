@@ -201,14 +201,21 @@ def record_attendance(body: AttendanceRecordRequest, db: Session = Depends(get_a
     if sms_enabled and created:
         inserted=db.execute(text("""
           INSERT INTO public.reads_attendance_sms_outbox
-            (family_batch_id,institution_id,guardian_auth_user_id,event_type,status)
-          SELECT DISTINCT :batch,:school,ga.guardian_auth_user_id,:event,'awaiting_contact'
-          FROM public.reads_guardian_school_access ga
+            (family_batch_id,institution_id,guardian_auth_user_id,event_type,status,recipient_phone)
+          SELECT :batch,:school,sr.guardian_auth_user_id,:event,'queued',min(sr.phone_number)
+          FROM public.reads_school_sms_recipients sr
           JOIN public.reads_student_attendance_events ev
-            ON ev.student_auth_user_id=ga.child_auth_user_id
+            ON ev.student_auth_user_id=sr.child_auth_user_id
            AND ev.family_batch_id=:batch AND ev.institution_id=:school
            AND ev.event_type=:event
-          WHERE ga.institution_id=:school AND ga.status='active'
+          JOIN public.reads_guardian_school_access ga
+            ON ga.institution_id=sr.institution_id
+           AND ga.child_auth_user_id=sr.child_auth_user_id
+           AND ga.guardian_auth_user_id=sr.guardian_auth_user_id
+           AND ga.status='active'
+          WHERE sr.institution_id=:school AND sr.event_type=:event
+            AND sr.enabled=true AND sr.consent_confirmed=true
+          GROUP BY sr.guardian_auth_user_id
           ON CONFLICT(family_batch_id,guardian_auth_user_id,event_type) DO NOTHING
           RETURNING id
         """),{"batch":batch,"school":actor.institution_id,"event":body.event_type}).scalars().all()
@@ -216,7 +223,7 @@ def record_attendance(body: AttendanceRecordRequest, db: Session = Depends(get_a
     db.commit()
     return {"recorded":created,"skipped_duplicates":len(ids)-len(created),
             "sms_enabled":sms_enabled,"family_sms_notifications_created":notification_count,
-            "sms_status":"awaiting_parent_contact_and_provider_setup" if sms_enabled else "disabled_by_school"}
+            "sms_status":"queued_for_delivery" if sms_enabled else "disabled_by_school"}
 
 
 
