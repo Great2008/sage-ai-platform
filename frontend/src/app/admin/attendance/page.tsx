@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import { getAuthenticatedProfile, sageApiFetch } from "@/lib/api";
 
@@ -38,7 +38,16 @@ export default function AttendancePage(){
   },[]);
   useEffect(()=>{void load();},[load]);
 
-  const visible=useMemo(()=>{const q=query.trim().toLowerCase();return q?students.filter(s=>s.full_name.toLowerCase().includes(q)||(s.reads_user_id||"").toLowerCase().includes(q)||(s.email||"").toLowerCase().includes(q)):students;},[students,query]);
+  useEffect(()=>{
+    let active=true;
+    const timer=window.setTimeout(()=>{
+      sageApiFetch<{students:Student[]}>("/api/v1/attendance/students?q="+encodeURIComponent(query))
+        .then(result=>{if(active)setStudents(result.students);})
+        .catch(e=>{if(active)setError(e instanceof Error?e.message:"Could not search students.");});
+    },250);
+    return ()=>{active=false;window.clearTimeout(timer);};
+  },[query]);
+  const visible=students;
 
   async function chooseStudent(student:Student){
     setError("");setNotice("");
