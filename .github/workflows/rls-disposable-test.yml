@@ -179,6 +179,157 @@ jobs:
           $$;
           SQL
 
+      - name: Verify timetable clash detection and audience RLS
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO users (id, auth_user_id, full_name, email, role, institution_id, is_active)
+          VALUES (
+            '10000000-0000-4000-8000-000000000023',
+            '20000000-0000-4000-8000-000000000023',
+            'Teacher C', 'teacher-c@example.invalid', 'teacher',
+            '10000000-0000-4000-8000-000000000001', true
+          );
+
+          INSERT INTO institution_classes (
+            id, institution_id, academic_session_id, name, grade_level, capacity, is_active
+          ) VALUES
+            ('40000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'JSS 2 C', 'JSS 2', 30, true),
+            ('40000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'JSS 2 D', 'JSS 2', 30, true);
+
+          INSERT INTO teaching_assignments (id, institution_id, class_id, teacher_user_id, subject, is_active)
+          VALUES
+            ('60000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000021', 'Mathematics', true),
+            ('60000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000023', 'Physics', true),
+            ('60000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000023', 'Chemistry', true);
+
+          INSERT INTO academic_timetables (
+            id, institution_id, academic_session_id, class_id, title, status, created_by
+          ) VALUES
+            ('80000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', 'JSS 2 A Timetable', 'draft', '10000000-0000-4000-8000-000000000011'),
+            ('80000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000003', 'JSS 2 C Timetable', 'draft', '10000000-0000-4000-8000-000000000011'),
+            ('80000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000004', 'JSS 2 D Timetable', 'draft', '10000000-0000-4000-8000-000000000011');
+
+          INSERT INTO timetable_slots (
+            id, timetable_id, institution_id, academic_session_id, class_id,
+            teaching_assignment_id, day_of_week, starts_at, ends_at, room
+          ) VALUES (
+            '90000000-0000-4000-8000-000000000001',
+            '80000000-0000-4000-8000-000000000001',
+            '10000000-0000-4000-8000-000000000001',
+            '30000000-0000-4000-8000-000000000001',
+            '40000000-0000-4000-8000-000000000001',
+            '60000000-0000-4000-8000-000000000001',
+            1, TIME '08:00', TIME '09:00', 'Room 1'
+          );
+
+          -- Adjacent periods are valid; a shared boundary is not an overlap.
+          INSERT INTO timetable_slots (
+            id, timetable_id, institution_id, academic_session_id, class_id,
+            teaching_assignment_id, day_of_week, starts_at, ends_at, room
+          ) VALUES (
+            '90000000-0000-4000-8000-000000000002',
+            '80000000-0000-4000-8000-000000000001',
+            '10000000-0000-4000-8000-000000000001',
+            '30000000-0000-4000-8000-000000000001',
+            '40000000-0000-4000-8000-000000000001',
+            '60000000-0000-4000-8000-000000000001',
+            1, TIME '09:00', TIME '10:00', 'Room 1'
+          );
+
+          DO $
+          BEGIN
+            BEGIN
+              INSERT INTO timetable_slots (
+                timetable_id, institution_id, academic_session_id, class_id,
+                teaching_assignment_id, day_of_week, starts_at, ends_at, room
+              ) VALUES (
+                '80000000-0000-4000-8000-000000000003',
+                '10000000-0000-4000-8000-000000000001',
+                '30000000-0000-4000-8000-000000000001',
+                '40000000-0000-4000-8000-000000000003',
+                '60000000-0000-4000-8000-000000000003',
+                1, TIME '08:30', TIME '09:30', 'Room 2'
+              );
+              RAISE EXCEPTION 'FAIL: teacher overlap was accepted';
+            EXCEPTION WHEN unique_violation THEN
+              IF SQLERRM NOT LIKE '%timetable_teacher_clash%' THEN RAISE; END IF;
+            END;
+
+            BEGIN
+              INSERT INTO timetable_slots (
+                timetable_id, institution_id, academic_session_id, class_id,
+                teaching_assignment_id, day_of_week, starts_at, ends_at, room
+              ) VALUES (
+                '80000000-0000-4000-8000-000000000004',
+                '10000000-0000-4000-8000-000000000001',
+                '30000000-0000-4000-8000-000000000001',
+                '40000000-0000-4000-8000-000000000004',
+                '60000000-0000-4000-8000-000000000004',
+                1, TIME '08:30', TIME '09:30', 'Room 1'
+              );
+              RAISE EXCEPTION 'FAIL: room overlap was accepted';
+            EXCEPTION WHEN unique_violation THEN
+              IF SQLERRM NOT LIKE '%timetable_room_clash%' THEN RAISE; END IF;
+            END;
+
+            BEGIN
+              INSERT INTO timetable_slots (
+                timetable_id, institution_id, academic_session_id, class_id,
+                teaching_assignment_id, day_of_week, starts_at, ends_at, room
+              ) VALUES (
+                '80000000-0000-4000-8000-000000000001',
+                '10000000-0000-4000-8000-000000000001',
+                '30000000-0000-4000-8000-000000000001',
+                '40000000-0000-4000-8000-000000000001',
+                '60000000-0000-4000-8000-000000000005',
+                1, TIME '08:30', TIME '09:30', 'Room 3'
+              );
+              RAISE EXCEPTION 'FAIL: class overlap was accepted';
+            EXCEPTION WHEN unique_violation THEN
+              IF SQLERRM NOT LIKE '%timetable_class_clash%' THEN RAISE; END IF;
+            END;
+          END
+          $;
+
+          UPDATE academic_timetables SET status='published', published_at=now()
+          WHERE id='80000000-0000-4000-8000-000000000001';
+          UPDATE academic_timetables SET status='published', published_at=now()
+          WHERE id='80000000-0000-4000-8000-000000000004';
+
+          SET ROLE sage_app_login;
+          BEGIN;
+          SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000011', true);
+          DO $
+          BEGIN
+            IF (SELECT count(*) FROM academic_timetables) <> 3 THEN
+              RAISE EXCEPTION 'FAIL: school administrator cannot view all school timetables';
+            END IF;
+          END
+          $;
+
+          SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000021', true);
+          DO $
+          BEGIN
+            IF (SELECT count(*) FROM academic_timetables) <> 1
+               OR (SELECT count(*) FROM timetable_slots) <> 2 THEN
+              RAISE EXCEPTION 'FAIL: teacher can see draft or unassigned class timetable';
+            END IF;
+          END
+          $;
+
+          SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000031', true);
+          DO $
+          BEGIN
+            IF (SELECT count(*) FROM academic_timetables) <> 1
+               OR (SELECT count(*) FROM timetable_slots) <> 2 THEN
+              RAISE EXCEPTION 'FAIL: student can see a timetable outside their active enrolment';
+            END IF;
+          END
+          $;
+          ROLLBACK;
+          RESET ROLE;
+          SQL
+
       - name: Run cross-learner RLS isolation tests
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
