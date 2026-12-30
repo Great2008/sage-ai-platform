@@ -109,29 +109,39 @@ def upgrade() -> None:
     REVOKE ALL ON FUNCTION public.sage_can_view_timetable_teacher(uuid) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION public.sage_can_view_timetable_teacher(uuid) TO sage_app;
 
-    CREATE FUNCTION public.sage_can_view_timetable_assignment(target_assignment_id uuid)
-    RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+    CREATE FUNCTION public.sage_get_timetable_slots(p_timetable_id uuid)
+    RETURNS TABLE(
+      out_slot_id uuid,
+      out_teaching_assignment_id uuid,
+      out_subject text,
+      out_teacher_user_id uuid,
+      out_teacher_name text,
+      out_day_of_week smallint,
+      out_starts_at time,
+      out_ends_at time,
+      out_room text,
+      out_lesson_topic text
+    )
+    LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path = pg_catalog,public,pg_temp AS $sage$
-      SELECT EXISTS (
-        SELECT 1
-        FROM public.teaching_assignments ta
-        JOIN public.academic_timetables t
-          ON t.institution_id=ta.institution_id AND t.class_id=ta.class_id
-        WHERE ta.id=target_assignment_id AND ta.is_active=true
-          AND t.status='published'
-          AND public.sage_can_view_timetable(t.institution_id,t.class_id)
-      )
+      SELECT s.id, s.teaching_assignment_id, ta.subject::text,
+             ta.teacher_user_id, teacher.full_name::text,
+             s.day_of_week, s.starts_at, s.ends_at,
+             s.room::text, s.lesson_topic::text
+      FROM public.timetable_slots s
+      JOIN public.academic_timetables t ON t.id=s.timetable_id
+      JOIN public.teaching_assignments ta ON ta.id=s.teaching_assignment_id
+      JOIN public.users teacher ON teacher.id=ta.teacher_user_id
+      WHERE s.timetable_id=p_timetable_id
+        AND (
+          public.sage_is_timetable_admin(t.institution_id)
+          OR (t.status='published'
+              AND public.sage_can_view_timetable(t.institution_id,t.class_id))
+        )
+      ORDER BY s.day_of_week,s.starts_at
     $sage$;
-    REVOKE ALL ON FUNCTION public.sage_can_view_timetable_assignment(uuid) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION public.sage_can_view_timetable_assignment(uuid) TO sage_app;
-
-    CREATE POLICY sage_teaching_assignments_select_timetable
-      ON public.teaching_assignments FOR SELECT TO sage_app
-      USING (public.sage_can_view_timetable_assignment(id));
-
-    CREATE POLICY sage_users_select_timetable_teachers ON public.users
-      FOR SELECT TO sage_app
-      USING (public.sage_can_view_timetable_teacher(id));
+    REVOKE ALL ON FUNCTION public.sage_get_timetable_slots(uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_get_timetable_slots(uuid) TO sage_app;
 
     ALTER TABLE public.academic_timetables ENABLE ROW LEVEL SECURITY;
     ALTER TABLE public.timetable_slots ENABLE ROW LEVEL SECURITY;
@@ -246,10 +256,7 @@ def downgrade() -> None:
     DROP POLICY IF EXISTS timetable_slots_update ON public.timetable_slots;
     DROP POLICY IF EXISTS timetable_slots_insert ON public.timetable_slots;
     DROP POLICY IF EXISTS timetable_slots_select ON public.timetable_slots;
-    DROP POLICY IF EXISTS sage_users_select_timetable_teachers ON public.users;
-    DROP POLICY IF EXISTS sage_teaching_assignments_select_timetable ON public.teaching_assignments;
-    DROP FUNCTION IF EXISTS public.sage_can_view_timetable_assignment(uuid);
-    DROP FUNCTION IF EXISTS public.sage_can_view_timetable_teacher(uuid);
+    DROP FUNCTION IF EXISTS public.sage_get_timetable_slots(uuid);
     DROP POLICY IF EXISTS academic_timetables_delete ON public.academic_timetables;
     DROP POLICY IF EXISTS academic_timetables_update ON public.academic_timetables;
     DROP POLICY IF EXISTS academic_timetables_insert ON public.academic_timetables;
