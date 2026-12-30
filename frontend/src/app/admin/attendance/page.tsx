@@ -136,7 +136,7 @@ export default function AttendancePage(){
         method:"POST",body:JSON.stringify({student_auth_user_ids:selected,event_type:eventType,source}),
       });
       setNotice(result.recorded.length+" student attendance event(s) recorded."+(result.skipped_duplicates?" "+result.skipped_duplicates+" duplicate event(s) skipped.":""));
-      setSmsStatus(result.sms_enabled?"SMS is enabled. Notification records were created, but delivery awaits parent mobile contact details and an SMS gateway connection.":"Parent SMS is switched off for this event by the school.");
+      setSmsStatus(result.sms_status);
       setFamily([]);setSelected([]);setSource("manual");await load();
     }catch(e){setError(e instanceof Error?e.message:"Could not record attendance.");}
     finally{setBusy(false);}
