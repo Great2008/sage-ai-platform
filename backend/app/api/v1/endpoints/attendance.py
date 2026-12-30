@@ -288,18 +288,34 @@ def save_sms_recipient(body: SmsRecipientRequest, db: Session = Depends(get_auth
            "guardian": body.guardian_auth_user_id}).first()
     if not allowed:
         raise HTTPException(404, "This parent is not an authorised guardian for the selected student.")
+    if body.consent_confirmed:
+        raise HTTPException(403, "Parents must verify their own phone and grant SMS consent.")
+    consent = db.execute(text("""
+      SELECT 1 FROM public.reads_parent_sms_consents c
+      JOIN public.reads_parent_sms_verifications v
+        ON v.guardian_auth_user_id=c.guardian_auth_user_id
+       AND v.institution_id=c.institution_id AND v.phone_number=c.phone_number
+       AND v.verified_at IS NOT NULL
+      WHERE c.institution_id=:school AND c.child_auth_user_id=:child
+        AND c.guardian_auth_user_id=:guardian AND c.event_type=:event
+        AND c.phone_number=:phone AND c.withdrawn_at IS NULL
+      LIMIT 1
+    """), {"school": actor.institution_id, "child": body.child_auth_user_id,
+           "guardian": body.guardian_auth_user_id, "event": body.event_type,
+           "phone": body.phone_number}).first()
+    if not consent:
+        raise HTTPException(409, "The parent must verify this phone number and consent before the school can enable notifications.")
     db.execute(text("""
       INSERT INTO public.reads_school_sms_recipients
         (institution_id,child_auth_user_id,guardian_auth_user_id,event_type,
          phone_number,enabled,consent_confirmed,updated_by)
-      VALUES(:school,:child,:guardian,:event,:phone,:enabled,:consent,:actor)
+      VALUES(:school,:child,:guardian,:event,:phone,:enabled,true,:actor)
       ON CONFLICT(institution_id,child_auth_user_id,guardian_auth_user_id,event_type)
-      DO UPDATE SET phone_number=EXCLUDED.phone_number,enabled=EXCLUDED.enabled,
-        consent_confirmed=EXCLUDED.consent_confirmed,updated_by=EXCLUDED.updated_by,updated_at=now()
+      DO UPDATE SET enabled=EXCLUDED.enabled,consent_confirmed=true,
+        updated_by=EXCLUDED.updated_by,updated_at=now()
     """), {"school": actor.institution_id, "child": body.child_auth_user_id,
            "guardian": body.guardian_auth_user_id, "event": body.event_type,
-           "phone": body.phone_number, "enabled": body.enabled,
-           "consent": body.consent_confirmed, "actor": actor.auth_user_id})
+           "phone": body.phone_number, "enabled": body.enabled, "actor": actor.auth_user_id})
     db.commit()
     return {"saved": True}
 
