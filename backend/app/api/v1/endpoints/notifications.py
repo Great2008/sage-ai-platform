@@ -1,10 +1,10 @@
-from datetime import datetime, timezone
+import hmac\nimport os\nfrom datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from sqlalchemy import text\nfrom sqlalchemy.orm import Session
 
-from app.core.security import get_authenticated_db
+from app.core.security import get_authenticated_db\nfrom app.core.database import get_db
 from app.models.identity import User
 from app.models.notification import UserNotification
 
@@ -75,3 +75,25 @@ def mark_all_notifications_read(db: Session = Depends(get_authenticated_db)):
     ).update({UserNotification.read_at: now}, synchronize_session=False)
     db.commit()
     return {"updated": count}
+
+
+
+@router.post("/internal/dispatch-due-reminders", include_in_schema=False)
+def dispatch_due_reminders(
+    reminder_secret: str | None = Header(default=None, alias="X-SAGE-Reminder-Secret"),
+    db: Session = Depends(get_db),
+):
+    """Internal scheduled job; creates only in-app reminders, never SMS."""
+    expected = os.getenv("SAGE_LEARNER_REMINDER_SECRET", "")
+    if len(expected) < 32:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Learner reminder dispatch is not configured.",
+        )
+    if not reminder_secret or not hmac.compare_digest(reminder_secret, expected):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid reminder dispatch credentials.")
+    inserted = db.execute(
+        text("SELECT public.sage_create_due_soon_notifications()")
+    ).scalar_one()
+    db.commit()
+    return {"created": int(inserted), "channel": "in_app"}
