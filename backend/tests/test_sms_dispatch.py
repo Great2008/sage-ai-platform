@@ -1,6 +1,9 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from app.api.v1.endpoints.sms_dispatch import _authorised_dispatch, _message_payload
+from app.services import sms_gateway
 from app.services.sms_gateway import is_valid_nigerian_phone
 
 
@@ -33,6 +36,51 @@ class SmsDispatchTests(unittest.TestCase):
         self.assertFalse(is_valid_nigerian_phone("08031234567"))
         self.assertFalse(is_valid_nigerian_phone("+234803123456"))
         self.assertFalse(is_valid_nigerian_phone("+23480312345678"))
+
+    def test_gateway_treats_provider_code_101_as_accepted(self):
+        settings = SimpleNamespace(
+            SMS_PROVIDER="africas_talking",
+            AFRICASTALKING_USERNAME="sandbox",
+            AFRICASTALKING_API_KEY="test-key",
+            AFRICASTALKING_SENDER_ID="READS",
+            AFRICASTALKING_BASE_URL="https://api.example.invalid/sms",
+        )
+        response = Mock()
+        response.json.return_value = {
+            "SMSMessageData": {
+                "Recipients": [{"statusCode": 101, "messageId": "ATX-123"}]
+            }
+        }
+        with patch("app.services.sms_gateway.get_settings", return_value=settings), \
+             patch("app.services.sms_gateway.httpx.post", return_value=response) as post:
+            result = sms_gateway.send_transactional_sms(
+                "+2348031234567", "READS: Ada has arrived at Greenfield School."
+            )
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.provider_message_id, "ATX-123")
+        post.assert_called_once()
+
+    def test_gateway_marks_nonaccepted_provider_code_as_rejected(self):
+        settings = SimpleNamespace(
+            SMS_PROVIDER="africas_talking",
+            AFRICASTALKING_USERNAME="sandbox",
+            AFRICASTALKING_API_KEY="test-key",
+            AFRICASTALKING_SENDER_ID="READS",
+            AFRICASTALKING_BASE_URL="https://api.example.invalid/sms",
+        )
+        response = Mock()
+        response.json.return_value = {
+            "SMSMessageData": {
+                "Recipients": [{"statusCode": 102, "status": "Invalid phone number"}]
+            }
+        }
+        with patch("app.services.sms_gateway.get_settings", return_value=settings), \
+             patch("app.services.sms_gateway.httpx.post", return_value=response):
+            result = sms_gateway.send_transactional_sms(
+                "+2348031234567", "READS: Ada has arrived at Greenfield School."
+            )
+        self.assertFalse(result.accepted)
+        self.assertEqual(result.status, "failed")
 
     def test_payload_rejects_empty_child_data(self):
         row = {
