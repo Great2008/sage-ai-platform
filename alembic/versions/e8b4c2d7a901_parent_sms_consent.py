@@ -111,6 +111,26 @@ def upgrade() -> None:
       USING (guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
         AND status='active');
 
+    CREATE FUNCTION public.sage_refund_parent_verification_sms(p_school uuid,p_reference text)
+    RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path=pg_catalog,public,pg_temp AS $sage$
+    DECLARE v_inserted uuid;
+    BEGIN
+      INSERT INTO public.reads_school_sms_wallet_ledger
+        (institution_id,entry_type,units,unit_price_kobo,reference,description)
+      VALUES(p_school,'refund',1,800,'refund:'||p_reference,'Refund for rejected parent verification SMS')
+      ON CONFLICT(reference) DO NOTHING
+      RETURNING id INTO v_inserted;
+      IF v_inserted IS NULL THEN RETURN false; END IF;
+      UPDATE public.reads_school_sms_wallets
+        SET balance_units=balance_units+1,updated_at=now()
+        WHERE institution_id=p_school;
+      RETURN FOUND;
+    END
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_refund_parent_verification_sms(uuid,text) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_refund_parent_verification_sms(uuid,text) TO sage_app;
+
     CREATE FUNCTION public.sage_parent_sms_schools()
     RETURNS TABLE(institution_id uuid, school_name text, child_count bigint)
     LANGUAGE sql STABLE SECURITY DEFINER
