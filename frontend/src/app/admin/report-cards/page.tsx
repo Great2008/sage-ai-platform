@@ -15,7 +15,7 @@ type Configuration = {
   subject_weights: Record<string, number>; custom_fields: string[];
 };
 type Template = { id: string; name: string; configuration: Configuration; is_default: boolean };
-type ReportCard = { id: string; student_name: string; class_name: string; status: string; published_at: string | null; withheld_reason?: string | null; snapshot?: { attendance?: string | null; class_position?: string | null; teacher_comment?: string | null; principal_comment?: string | null; next_term_begins?: string | null } };
+type ReportCard = { id: string; student_name: string; class_name: string; status: string; published_at: string | null; withheld_reason?: string | null; snapshot?: { attendance?: string | null; class_position?: string | null; teacher_comment?: string | null; principal_comment?: string | null; next_term_begins?: string | null; behaviour?: Record<string,string>; skills?: Record<string,string>; custom_fields?: Record<string,string> } };
 
 const defaults: Configuration = {
   school_name: "", school_address: "", logo_url: "", primary_colour: "#4b267d",
@@ -66,7 +66,7 @@ export default function SchoolReportCardsPage() {
     try {
       const profile = await getAuthenticatedProfile();
       setRole(profile.role ?? "");
-      if (profile.role !== "institution_admin") throw new Error("Only your school's administrator can configure and publish report cards.");
+      if (profile.role !== "institution_admin" && profile.role !== "teacher") throw new Error("Only authorised school staff can manage report cards.");
       const [templateData, classData, sessionData] = await Promise.all([
         sageApiFetch<{ template: Template | null }>("/api/v1/institution-report-cards/template"),
         sageApiFetch<{ classes: SchoolClass[] }>("/api/v1/institutions/academic/classes"),
@@ -126,6 +126,9 @@ export default function SchoolReportCardsPage() {
         teacher_comment: item.snapshot?.teacher_comment ?? "",
         principal_comment: item.snapshot?.principal_comment ?? "",
         next_term_begins: item.snapshot?.next_term_begins ?? "",
+        behaviour: JSON.stringify(item.snapshot?.behaviour ?? {}, null, 2),
+        skills: JSON.stringify(item.snapshot?.skills ?? {}, null, 2),
+        custom_fields: JSON.stringify(item.snapshot?.custom_fields ?? {}, null, 2),
       }])));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load report cards."); }
     finally { setBusy(false); }
@@ -162,8 +165,13 @@ export default function SchoolReportCardsPage() {
     const values = draftEdits[item.id] ?? {};
     setBusy(true); setError(""); setNotice("");
     try {
+      const payload = { ...values,
+        behaviour: JSON.parse(values.behaviour || "{}"),
+        skills: JSON.parse(values.skills || "{}"),
+        custom_fields: JSON.parse(values.custom_fields || "{}"),
+      };
       await sageApiFetch("/api/v1/institution-report-cards/" + item.id + "/draft", {
-        method: "PUT", body: JSON.stringify(values),
+        method: "PUT", body: JSON.stringify(payload),
       });
       setNotice("Draft details saved for " + item.student_name + ".");
       await loadReports();
@@ -245,7 +253,7 @@ export default function SchoolReportCardsPage() {
         <p style={{color:"#6b6472",fontSize:13,lineHeight:1.5}}>Enter one band per line, from highest to lowest: minimum score | grade | remark. Include a 0 threshold.</p>
         <textarea value={bandText} onChange={e=>setBandText(e.target.value)} rows={6} style={{...input,fontFamily:"monospace",lineHeight:1.6}}/>
       </section>
-      <button type="button" onClick={()=>void saveTemplate()} disabled={busy||!templateName.trim()} style={primary}>{busy?"Saving…":"Save school template"}</button>
+      <button type="button" onClick={()=>void saveTemplate()} disabled={busy||role!=="institution_admin"||!templateName.trim()} style={primary}>{busy?"Saving…":"Save school template"}</button>
 
       <section style={{...panel,marginTop:24}}>
         <h2 style={{marginTop:0,color:"#30243b"}}>Generate and publish a class batch</h2>
@@ -258,9 +266,9 @@ export default function SchoolReportCardsPage() {
           <label style={field}>Term ends<input type="date" min={termStartsOn || undefined} value={termEndsOn} onChange={e=>setTermEndsOn(e.target.value)} style={input}/></label>
         </div>
         <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:14}}>
-          <button type="button" onClick={()=>void generate()} disabled={busy||!selectedClass||!selectedSession||!term.trim()||!termStartsOn||!termEndsOn||termEndsOn<termStartsOn} style={primary}>Generate draft reports</button>
+          <button type="button" onClick={()=>void generate()} disabled={busy||role!=="institution_admin"||!selectedClass||!selectedSession||!term.trim()||!termStartsOn||!termEndsOn||termEndsOn<termStartsOn} style={primary}>Generate draft reports</button>
           <button type="button" onClick={()=>void loadReports()} disabled={busy||!selectedClass||!selectedSession||!term.trim()} style={secondary}>Load existing batch</button>
-          <button type="button" onClick={()=>void publish()} disabled={busy||!reports.some(item=>item.status==="draft")} style={secondary}>Publish draft batch</button>
+          <button type="button" onClick={()=>void publish()} disabled={busy||role!=="institution_admin"||!reports.some(item=>item.status==="draft")} style={secondary}>Publish draft batch</button>
         </div>
         <div style={{marginTop:16}}>
           {reports.length===0?<p style={{color:"#6b6472",fontSize:13}}>No batch loaded yet.</p>:reports.map(item=><article key={item.id} style={{borderTop:"1px solid #eee9f2",padding:"14px 0",fontSize:14}}>
@@ -273,14 +281,17 @@ export default function SchoolReportCardsPage() {
               {([["attendance","Attendance summary"],["class_position","Class position"],["teacher_comment","Class teacher comment"],["principal_comment","Principal comment"],["next_term_begins","Next term begins"]] as [string,string][]).map(([key,label])=><label key={key} style={field}>{label}
                 {key.includes("comment")?<textarea rows={3} value={draftEdits[item.id]?.[key]??""} onChange={e=>setDraftEdits(current=>({...current,[item.id]:{...current[item.id],[key]:e.target.value}}))} style={input}/>:<input value={draftEdits[item.id]?.[key]??""} onChange={e=>setDraftEdits(current=>({...current,[item.id]:{...current[item.id],[key]:e.target.value}}))} style={input}/>}
               </label>)}
+              {(["behaviour","skills","custom_fields"] as string[]).map(key=><label key={key} style={field}>{key.replace("_"," ")} (JSON object)
+                <textarea rows={3} value={draftEdits[item.id]?.[key]??"{}"} onChange={e=>setDraftEdits(current=>({...current,[item.id]:{...current[item.id],[key]:e.target.value}}))} style={{...input,fontFamily:"monospace"}}/>
+              </label>)}
               <div style={{display:"flex",alignItems:"end"}}><button type="button" disabled={busy} onClick={()=>void saveDraft(item)} style={secondary}>Save report details</button></div>
             </div>}
             {item.status!=="withheld"?<div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:12,alignItems:"end"}}>
               <label style={{...field,flex:1,minWidth:220}}>Withholding reason (required)
                 <input value={withholdReasons[item.id]??""} onChange={e=>setWithholdReasons(current=>({...current,[item.id]:e.target.value}))} maxLength={500} placeholder="e.g. Outstanding fees or pending disciplinary review" style={input}/>
               </label>
-              <button type="button" disabled={busy||(withholdReasons[item.id]??"").trim().length<10} onClick={()=>void withhold(item)} style={{...secondary,color:"#9b3329",borderColor:"#e7c3bd"}}>Withhold result</button>
-            </div>:<button type="button" disabled={busy} onClick={()=>void release(item)} style={{...secondary,marginTop:10}}>Release result</button>}
+              <button type="button" disabled={busy||role!=="institution_admin"||(withholdReasons[item.id]??"").trim().length<10} onClick={()=>void withhold(item)} style={{...secondary,color:"#9b3329",borderColor:"#e7c3bd"}}>Withhold result</button>
+            </div>:<button type="button" disabled={busy||role!=="institution_admin"} onClick={()=>void release(item)} style={{...secondary,marginTop:10}}>Release result</button>}
           </article>)}
         </div>
       </section>
