@@ -133,7 +133,7 @@ def list_available_class_lessons(class_id: UUID, db: Session = Depends(get_authe
 def list_class_lessons(class_id: UUID, db: Session = Depends(get_authenticated_db)):
     actor = _actor(db)
     _class_access(db, actor, class_id)
-    rows = db.query(ClassLessonAssignment, Lesson, LessonVersion).join(
+    query = db.query(ClassLessonAssignment, Lesson, LessonVersion).join(
         Lesson, Lesson.id == ClassLessonAssignment.lesson_id
     ).join(
         LessonVersion, LessonVersion.id == ClassLessonAssignment.lesson_version_id
@@ -142,7 +142,17 @@ def list_class_lessons(class_id: UUID, db: Session = Depends(get_authenticated_d
         ClassLessonAssignment.institution_id == actor.institution_id,
         ClassLessonAssignment.is_active.is_(True),
         LessonVersion.status == "published",
-    ).order_by(ClassLessonAssignment.assigned_at.desc()).all()
+    )
+    if actor.role == "teacher":
+        subjects = [row[0] for row in db.query(TeachingAssignment.subject).filter(
+            TeachingAssignment.class_id == class_id,
+            TeachingAssignment.teacher_user_id == actor.id,
+            TeachingAssignment.is_active.is_(True),
+        ).all()]
+        if not subjects:
+            return {"lessons": []}
+        query = query.filter(Lesson.subject.in_(subjects))
+    rows = query.order_by(ClassLessonAssignment.assigned_at.desc()).all()
     return {"lessons": [_assignment_json(item, lesson, version) for item, lesson, version in rows]}
 
 
@@ -312,15 +322,29 @@ def class_learning_activity(class_id: UUID, db: Session = Depends(get_authentica
         StudentEnrolment.status == "active",
         User.is_active.is_(True),
     ).order_by(User.full_name).all()
-    assignments = db.query(ClassLessonAssignment, Lesson, LessonVersion).join(
+    assignment_query = db.query(ClassLessonAssignment, Lesson, LessonVersion).join(
         Lesson, Lesson.id == ClassLessonAssignment.lesson_id
     ).join(
         LessonVersion, LessonVersion.id == ClassLessonAssignment.lesson_version_id
     ).filter(
         ClassLessonAssignment.class_id == class_id,
+        ClassLessonAssignment.institution_id == actor.institution_id,
         ClassLessonAssignment.is_active.is_(True),
         LessonVersion.status == "published",
-    ).order_by(ClassLessonAssignment.assigned_at.desc()).all()
+    )
+    if actor.role == "teacher":
+        subjects = [row[0] for row in db.query(TeachingAssignment.subject).filter(
+            TeachingAssignment.class_id == class_id,
+            TeachingAssignment.teacher_user_id == actor.id,
+            TeachingAssignment.is_active.is_(True),
+        ).all()]
+        if not subjects:
+            assignments = []
+        else:
+            assignment_query = assignment_query.filter(Lesson.subject.in_(subjects))
+            assignments = assignment_query.order_by(ClassLessonAssignment.assigned_at.desc()).all()
+    else:
+        assignments = assignment_query.order_by(ClassLessonAssignment.assigned_at.desc()).all()
 
     student_rows = []
     for _, user, profile in enrolments:
