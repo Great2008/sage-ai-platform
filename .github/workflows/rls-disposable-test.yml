@@ -2,7 +2,7 @@ name: Disposable PostgreSQL RLS integration test
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/institution-assessments, feat/institution-gradebook]
     paths:
       - "alembic/**"
       - "backend/app/models/**"
