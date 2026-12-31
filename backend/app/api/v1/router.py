@@ -17,6 +17,7 @@ from app.api.v1.endpoints.attendance import router as attendance_router
 from app.api.v1.endpoints.sms_dispatch import router as sms_dispatch_router
 from app.api.v1.endpoints.parent_sms import router as parent_sms_router
 from app.api.v1.endpoints.notifications import router as notifications_router
+from app.api.v1.endpoints.timetables import router as timetables_router
 
 api_router = APIRouter()
 api_router.include_router(auth_router, prefix="/auth", tags=["authentication"])
@@ -37,3 +38,4 @@ api_router.include_router(attendance_router, tags=["Student attendance"])
 api_router.include_router(sms_dispatch_router, tags=["Internal SMS dispatch"])
 api_router.include_router(parent_sms_router, tags=["Parent SMS preferences"])
 api_router.include_router(notifications_router, prefix="/notifications", tags=["User notifications"])
+api_router.include_router(timetables_router, prefix="/institutions/academic", tags=["School timetables"])
