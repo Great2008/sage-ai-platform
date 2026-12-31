@@ -1,8 +1,9 @@
 import base64, binascii, hashlib, hmac, json, secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.core.config import get_settings
@@ -79,6 +80,36 @@ class ConfirmPickupRequest(BaseModel):
     confirmed: bool
 
 
+class SchoolCardBrandingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: str | None = Field(default=None, max_length=120)
+    logo_url: str | None = Field(default=None, max_length=500)
+    primary_color: str = Field(default="#593D72", pattern=r"^#[0-9A-Fa-f]{6}$")
+    accent_color: str = Field(default="#B8A5C9", pattern=r"^#[0-9A-Fa-f]{6}$")
+    show_reads_user_id: bool = True
+    show_card_number: bool = True
+    show_expiry: bool = True
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, value):
+        if value is not None:
+            value = value.strip()
+            if value and len(value) < 2:
+                raise ValueError("Printed school name must contain at least two characters.")
+            return value or None
+        return value
+
+    @field_validator("logo_url")
+    @classmethod
+    def validate_logo_url(cls, value):
+        if value is not None:
+            parsed = urlsplit(value)
+            if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or any(ch.isspace() for ch in value):
+                raise ValueError("Logo URL must be a valid HTTPS address.")
+        return value
+
+
 class StatusRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: str = Field(pattern=r"^(active|suspended|revoked)$")
@@ -118,6 +149,17 @@ def ensure_identity(db: Session, auth_id: UUID):
     row = db.execute(text("SELECT reads_user_id, pin_set_at FROM public.reads_identity_credentials WHERE auth_user_id=:uid"), {"uid":auth_id}).mappings().first()
     if not row: raise HTTPException(503, "Could not create READS identity.")
     return dict(row)
+
+def qr_svg_data_uri(token: str) -> str:
+    import qrcode
+    from qrcode.image.svg import SvgPathImage
+
+    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=5, border=2)
+    qr.add_data(token)
+    qr.make(fit=True)
+    svg = qr.make_image(image_factory=SvgPathImage).to_string()
+    return "data:image/svg+xml;base64," + base64.b64encode(svg).decode("ascii")
+
 
 def qr_for(card_id: UUID):
     secret = get_settings().SAGE_ID_QR_SECRET
@@ -217,10 +259,70 @@ def issue_card(body: IssueCardRequest, db: Session = Depends(get_authenticated_d
 @router.get("/identity/cards")
 def school_cards(db: Session = Depends(get_authenticated_db)):
     admin=actor_for(db)
-    rows=db.execute(text("""SELECT c.id,c.auth_user_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,i.reads_user_id
-      FROM public.reads_id_cards c LEFT JOIN public.reads_identity_credentials i ON i.auth_user_id=c.auth_user_id
+    rows=db.execute(text("""SELECT c.id,c.auth_user_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,i.reads_user_id,
+        owner.full_name,school.name AS institution_name
+      FROM public.reads_id_cards c
+      LEFT JOIN public.reads_identity_credentials i ON i.auth_user_id=c.auth_user_id
+      JOIN public.users owner ON owner.auth_user_id=c.auth_user_id
+      JOIN public.institutions school ON school.id=c.institution_id
       WHERE c.institution_id=:school ORDER BY c.issued_at DESC"""),{"school":admin.institution_id}).mappings().all()
     return {"cards":[{**dict(r),"id":str(r["id"]),"auth_user_id":str(r["auth_user_id"])} for r in rows]}
+
+
+@router.get("/identity/card-branding")
+def get_school_card_branding(db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    row=db.execute(text("""SELECT display_name,logo_url,primary_color,accent_color,show_reads_user_id,
+        show_card_number,show_expiry FROM public.reads_school_card_branding
+      WHERE institution_id=:school"""), {"school":admin.institution_id}).mappings().first()
+    return dict(row) if row else {
+        "display_name":None,"logo_url":None,"primary_color":"#593D72","accent_color":"#B8A5C9",
+        "show_reads_user_id":True,"show_card_number":True,"show_expiry":True,
+    }
+
+
+@router.put("/identity/card-branding")
+def update_school_card_branding(body: SchoolCardBrandingRequest, db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    db.execute(text("""INSERT INTO public.reads_school_card_branding
+      (institution_id,display_name,logo_url,primary_color,accent_color,show_reads_user_id,show_card_number,show_expiry,updated_by)
+      VALUES(:school,:display_name,:logo,:primary,:accent,:show_user,:show_number,:show_expiry,:actor)
+      ON CONFLICT(institution_id) DO UPDATE SET display_name=EXCLUDED.display_name,logo_url=EXCLUDED.logo_url,
+        primary_color=EXCLUDED.primary_color,accent_color=EXCLUDED.accent_color,
+        show_reads_user_id=EXCLUDED.show_reads_user_id,show_card_number=EXCLUDED.show_card_number,
+        show_expiry=EXCLUDED.show_expiry,updated_by=EXCLUDED.updated_by,updated_at=now()"""),
+      {"school":admin.institution_id,"display_name":body.display_name,"logo":body.logo_url,"primary":body.primary_color,
+       "accent":body.accent_color,"show_user":body.show_reads_user_id,
+       "show_number":body.show_card_number,"show_expiry":body.show_expiry,"actor":admin.auth_user_id})
+    db.commit()
+    return body.model_dump()
+
+
+@router.get("/identity/cards/{card_id}/print-data")
+def school_card_print_data(card_id: UUID, db: Session = Depends(get_authenticated_db)):
+    admin=actor_for(db)
+    row=db.execute(text("""SELECT c.id,c.auth_user_id,c.category,c.card_number,c.status,c.issued_at,c.expires_at,
+        identity.reads_user_id,owner.full_name,school.name AS institution_name,
+        branding.logo_url,COALESCE(branding.primary_color,'#593D72') AS primary_color,
+        COALESCE(branding.accent_color,'#B8A5C9') AS accent_color,
+        COALESCE(branding.show_reads_user_id,true) AS show_reads_user_id,
+        COALESCE(branding.show_card_number,true) AS show_card_number,
+        COALESCE(branding.show_expiry,true) AS show_expiry
+      FROM public.reads_id_cards c
+      JOIN public.users owner ON owner.auth_user_id=c.auth_user_id
+      JOIN public.institutions school ON school.id=c.institution_id
+      LEFT JOIN public.reads_identity_credentials identity ON identity.auth_user_id=c.auth_user_id
+      LEFT JOIN public.reads_school_card_branding branding ON branding.institution_id=c.institution_id
+      WHERE c.id=:card AND c.institution_id=:school AND c.status='active'
+        AND (c.expires_at IS NULL OR c.expires_at>now())"""),
+      {"card":card_id,"school":admin.institution_id}).mappings().first()
+    if not row:
+        raise HTTPException(404,"Active ID card not found in this school.")
+    token=qr_for(card_id)
+    return {**dict(row),"id":str(row["id"]),"auth_user_id":str(row["auth_user_id"]),
+            "qr_token":token,"qr_svg_data_uri":qr_svg_data_uri(token)}
+
+
 
 @router.patch("/identity/cards/{card_id}/status")
 def card_status(card_id: UUID, body: StatusRequest, db: Session = Depends(get_authenticated_db)):
