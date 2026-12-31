@@ -55,7 +55,7 @@ def attendance_report(
         raise HTTPException(503, "The school's attendance timezone is invalid.") from exc
 
     today = datetime.now(ZoneInfo(timezone_name)).date()
-    first_day = start_date or today
+    first_day = start_date or end_date or today
     last_day = end_date or first_day
     if last_day < first_day:
         raise HTTPException(422, "End date must be on or after start date.")
