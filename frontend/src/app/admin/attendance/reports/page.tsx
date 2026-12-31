@@ -37,8 +37,8 @@ function csvCell(value: unknown) {
 
 export default function AttendanceReportsPage() {
   const [role, setRole] = useState<string | null>(null);
-  const [startDate, setStartDate] = useState(todayLocal);
-  const [endDate, setEndDate] = useState(todayLocal);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [query, setQuery] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,10 +57,15 @@ export default function AttendanceReportsPage() {
   }, [startDate, endDate, query]);
 
   useEffect(() => {
+    const today = todayLocal();
+    setStartDate(today);
+    setEndDate(today);
+  }, []);
+  useEffect(() => {
     getAuthenticatedProfile().then(profile => setRole(profile.role)).catch(() => setRole(null));
   }, []);
   useEffect(() => {
-    if (role === "institution_admin" || role === "teacher") void load();
+    if ((role === "institution_admin" || role === "teacher") && startDate && endDate) void load();
   }, [role, load]);
 
   function exportCsv() {
