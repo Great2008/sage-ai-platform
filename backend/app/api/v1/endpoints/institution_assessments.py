@@ -331,6 +331,23 @@ def assessment_results(assessment_id: UUID, db: Session = Depends(get_authentica
     } for row in rows]}
 
 
+def _gradebook_entry(row) -> dict:
+    return {
+        "assessment_id": str(row["assessment_id"]),
+        "assessment_title": row["assessment_title"],
+        "subject": row["subject"],
+        "due_at": row["due_at"].isoformat(),
+        "class_id": str(row["class_id"]),
+        "class_name": row["class_name"],
+        "student_user_id": str(row["student_user_id"]),
+        "student_name": row["student_name"],
+        "attempts_count": row["attempts_count"],
+        "best_score": float(row["best_score"]) if row["best_score"] is not None else None,
+        "latest_submitted_at": row["latest_submitted_at"].isoformat()
+            if row["latest_submitted_at"] else None,
+    }
+
+
 @router.get("/gradebook")
 def institution_gradebook(
     class_id: UUID | None = None,
@@ -381,20 +398,8 @@ def institution_gradebook(
         "actor": actor.id,
     }).mappings().all()
     return {
-        "rows": [{
-            "assessment_id": str(row["assessment_id"]),
-            "assessment_title": row["assessment_title"],
-            "subject": row["subject"],
-            "due_at": row["due_at"].isoformat(),
-            "class_id": str(row["class_id"]),
-            "class_name": row["class_name"],
-            "student_user_id": str(row["student_user_id"]),
-            "student_name": row["student_name"],
-            "attempts_count": row["attempts_count"],
-            "best_score": float(row["best_score"]) if row["best_score"] is not None else None,
-            "latest_submitted_at": row["latest_submitted_at"].isoformat()
-                if row["latest_submitted_at"] else None,
-        } for row in rows],
+        "rows": [_gradebook_entry(row) for row in rows],
+
         "truncated": len(rows) == 10000,
     }
 }
