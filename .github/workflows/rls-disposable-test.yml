@@ -2,13 +2,15 @@ name: Disposable PostgreSQL RLS integration test
 
 on:
   pull_request:
-    branches: [main, feat/institution-assessments, feat/institution-gradebook, feat/institution-report-cards]
+    branches: [main, feat/institution-assessments, feat/institution-gradebook, feat/institution-report-cards, feat/guardian-report-card-access]
     paths:
       - "alembic/**"
       - "backend/app/models/**"
       - "backend/app/api/v1/endpoints/student_profile.py"
       - "backend/app/api/v1/endpoints/tutor.py"
       - "backend/app/api/v1/endpoints/lessons.py"
+      - "backend/app/api/v1/endpoints/institution_term_results.py"
+      - "backend/tests/test_institution_term_results.py"
       - "backend/alembic/versions/**"
       - "backend/tests/test_lesson_validation.py"
       - "backend/app/core/security.py"
