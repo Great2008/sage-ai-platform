@@ -3,6 +3,8 @@
 Payments are records of payments collected by the school; this module does not
 move money or connect to a wallet or payment processor.
 """
+import json
+from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -30,7 +32,7 @@ class FeeScheduleInput(BaseModel):
     academic_session_id: UUID
     term: str = Field(min_length=2, max_length=80)
     title: str = Field(min_length=2, max_length=120)
-    due_date: str | None = None
+    due_date: date | None = None
     items: list[FeeItemInput] = Field(min_length=1, max_length=50)
 
     @field_validator("term", "title")
@@ -184,7 +186,7 @@ def issue_invoices(schedule_id: UUID, db: Session = Depends(get_authenticated_db
                 "name": student["full_name"], "admission": student["admission_number"],
                 "class_name": schedule["class_name"], "term": schedule["term"],
                 "session_name": schedule["session_name"],
-                "items": __import__("json").dumps([{"label": i["label"], "amount": str(i["amount"])} for i in items]),
+                "items": json.dumps([{"label": i["label"], "amount": str(i["amount"])} for i in items]),
                 "total": total}).first()
         issued += int(row is not None)
     db.commit()
