@@ -109,7 +109,7 @@ def attendance_report(
         e.source,staff.full_name AS recorded_by_name
       FROM public.reads_student_attendance_events e
       JOIN public.users u ON u.auth_user_id=e.student_auth_user_id
-      LEFT JOIN public.users staff ON staff.auth_user_id=e.recorded_by
+      LEFT JOIN public.users staff ON staff.auth_user_id=e.recorded_by AND staff.institution_id=:school
       WHERE e.institution_id=:school AND e.event_at>=:start_at AND e.event_at<:end_at
         AND (:term='' OR u.full_name ILIKE :like OR u.email ILIKE :like)
       ORDER BY e.event_at DESC
