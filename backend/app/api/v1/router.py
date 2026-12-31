@@ -17,6 +17,8 @@ from app.api.v1.endpoints.timetables import router as timetables_router
 from app.api.v1.endpoints.parent_collectors import router as parent_collectors_router
 from app.api.v1.endpoints.class_lessons import router as class_lessons_router
 from app.api.v1.endpoints.notifications import router as notifications_router
+from app.api.v1.endpoints.parent_sms import router as parent_sms_router
+from app.api.v1.endpoints.sms_dispatch import router as sms_dispatch_router
 from app.api.v1.endpoints.institution_assessments import router as institution_assessments_router
 from app.api.v1.endpoints.institution_report_cards import router as institution_report_cards_router
 from app.api.v1.endpoints.institution_term_results import router as institution_term_results_router
@@ -41,6 +43,8 @@ api_router.include_router(timetables_router, prefix="/institutions/academic", ta
 api_router.include_router(parent_collectors_router, tags=["Parent collector management"])
 api_router.include_router(class_lessons_router, prefix="/institutions/academic", tags=["Class lesson assignments"])
 api_router.include_router(notifications_router, prefix="/notifications", tags=["User notifications"])
+api_router.include_router(parent_sms_router, prefix="/parent/sms", tags=["Parent SMS consent"])
+api_router.include_router(sms_dispatch_router, prefix="/internal/sms", tags=["Internal SMS dispatch"], include_in_schema=False)
 api_router.include_router(institution_assessments_router, prefix="/institution-assessments", tags=["Institution assessments"])
 api_router.include_router(institution_report_cards_router, prefix="/institution-report-cards", tags=["Institution report cards"])
 api_router.include_router(institution_term_results_router, prefix="/institution-academics", tags=["Official term results and promotion"])
