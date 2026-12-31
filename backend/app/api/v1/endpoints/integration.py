@@ -569,8 +569,21 @@ async def get_guardian_report_cards(request: Request, db: Session = Depends(get_
         ORDER BY out_published_at DESC NULLS LAST
         LIMIT 100
     """)).mappings().all()
-    return {"report_cards": [{
+    official_rows = db.execute(text("""
+        SELECT out_id,out_snapshot,out_published_at
+        FROM public.sage_guardian_published_term_results()
+        ORDER BY out_published_at DESC NULLS LAST
+        LIMIT 100
+    """)).mappings().all()
+    cards = [{
         "id": str(row["out_id"]),
         "snapshot": row["out_snapshot"],
         "published_at": row["out_published_at"].isoformat() if row["out_published_at"] else None,
-    } for row in rows]}
+    } for row in rows]
+    cards.extend({
+        "id": str(row["out_id"]),
+        "snapshot": row["out_snapshot"],
+        "published_at": row["out_published_at"].isoformat() if row["out_published_at"] else None,
+    } for row in official_rows)
+    cards.sort(key=lambda item: item["published_at"] or "", reverse=True)
+    return {"report_cards": cards[:100]}
