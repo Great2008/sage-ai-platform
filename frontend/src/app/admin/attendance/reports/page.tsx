@@ -30,7 +30,8 @@ function formatDateTime(value: string, timezone: string) {
 }
 function csvCell(value: unknown) {
   const raw = String(value ?? "");
-  const safe = /^[=+\\-@]/.test(raw) ? "'" + raw : raw;
+  const dangerous = ["=", "+", "-", "@", "\\t", "\\r"].some(prefix => raw.startsWith(prefix));
+  const safe = dangerous ? "'" + raw : raw;
   return '"' + safe.replace(/"/g, '""') + '"';
 }
 
