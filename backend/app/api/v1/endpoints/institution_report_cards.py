@@ -412,6 +412,12 @@ def withhold_report_card(report_card_id: UUID, body: WithholdReportCard,
             "actor": actor.id, "reason": body.reason}).mappings().first()
     if row is None:
         raise HTTPException(409, "Report card was not found or is already withheld.")
+    db.execute(text("""
+      INSERT INTO public.institution_report_card_withholding_events
+        (institution_id,report_card_id,action,reason,actor_user_id)
+      VALUES (:school,:id,'withheld',:reason,:actor)
+    """), {"school": actor.institution_id, "id": row["id"],
+            "reason": body.reason, "actor": actor.id})
     db.commit()
     return {"id": str(row["id"]), "status": row["status"],
             "previous_status": row["status_before_withholding"],
@@ -429,10 +435,16 @@ def release_withheld_report_card(report_card_id: UUID,
           withheld_reason=NULL,withheld_by_user_id=NULL,withheld_at=NULL,
           updated_at=now()
       WHERE id=:id AND institution_id=:school AND status='withheld'
-      RETURNING id,status
+      RETURNING id,status,withheld_reason
     """), {"id": report_card_id, "school": actor.institution_id}).mappings().first()
     if row is None:
         raise HTTPException(409, "Withheld report card was not found.")
+    db.execute(text("""
+      INSERT INTO public.institution_report_card_withholding_events
+        (institution_id,report_card_id,action,reason,actor_user_id)
+      VALUES (:school,:id,'released',:reason,:actor)
+    """), {"school": actor.institution_id, "id": row["id"],
+            "reason": row["withheld_reason"], "actor": actor.id})
     db.commit()
     return {"id": str(row["id"]), "status": row["status"]}
 
