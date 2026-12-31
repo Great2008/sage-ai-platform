@@ -14,7 +14,6 @@ const ASSESSMENTS: NavItem = { href: "/admin/assessments", label: "Class Assessm
 const GRADEBOOK: NavItem = { href: "/admin/assessments/gradebook", label: "Gradebook", hint: "Review class assessment performance", Icon: ClipboardList };
 const REPORT_CARDS: NavItem = { href: "/admin/report-cards", label: "Report Cards", hint: "Customise, generate and publish school reports", Icon: ClipboardList };
 const MY_REPORT_CARDS: NavItem = { href: "/report-cards", label: "My Report Cards", hint: "View published school reports", Icon: ClipboardList };
-const FAMILY_REPORT_CARDS: NavItem = { href: "/family/report-cards", label: "Family Report Cards", hint: "View published reports for your linked children", Icon: ClipboardList };
 const MY_ASSESSMENTS: NavItem = { href: "/school-assessments", label: "My Assessments", hint: "Complete your class assessments", Icon: ClipboardCheck };
 const STUDENTS: NavItem = { href: "/admin/students", label: "Students", hint: "List, requests and school code", Icon: Users };
 const CLASSES: NavItem = { href: "/admin/academic", label: "Classes", hint: "Sessions, classes and teachers", Icon: School };
@@ -31,7 +30,7 @@ export function navFor(role: string | null): NavItem[] {
     case "teacher": return [HOME, MY_ID, ATTENDANCE, PICKUP, ASSESSMENTS, GRADEBOOK, STUDIO, SETTINGS];
     case "sage_superadmin": return [HOME, MY_ID, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
     case "student": return [HOME, MY_ID, MY_ASSESSMENTS, MY_REPORT_CARDS, SETTINGS];
-    case "guardian": return [HOME, MY_ID, FAMILY_REPORT_CARDS, SETTINGS];
+    case "guardian": return [HOME, MY_ID, SETTINGS];
     default: return [HOME, MY_ID, SETTINGS];
   }
 }
