@@ -897,8 +897,8 @@ jobs:
             IF EXISTS (
               SELECT 1
               FROM public.sage_guardian_published_term_results() result
-              CROSS JOIN LATERAL jsonb_array_elements(result.out_snapshot->'subjects') subject
-              WHERE subject->>'subject' = 'Physics'
+              CROSS JOIN LATERAL jsonb_array_elements(result.out_snapshot->'subjects') AS subject(item)
+              WHERE item->>'subject' = 'Physics'
             ) THEN
               RAISE EXCEPTION 'FAIL: guardian can see a draft official subject result';
             END IF;
