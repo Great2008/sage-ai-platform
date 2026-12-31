@@ -11,15 +11,19 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("""
+    ALTER TABLE public.teaching_assignments
+      ADD CONSTRAINT uq_timetable_teaching_assignment_scope
+      UNIQUE (id,institution_id,class_id);
+
     CREATE TABLE public.academic_timetables (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
-      academic_session_id uuid NOT NULL REFERENCES public.academic_sessions(id) ON DELETE RESTRICT,
-      class_id uuid NOT NULL REFERENCES public.institution_classes(id) ON DELETE RESTRICT,
+      academic_session_id uuid NOT NULL,
+      class_id uuid NOT NULL,
       title varchar(160) NOT NULL,
       status varchar(20) NOT NULL DEFAULT 'draft'
         CHECK (status IN ('draft','published','archived')),
-      created_by uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+      created_by uuid NOT NULL,
       published_at timestamptz,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
@@ -34,11 +38,11 @@ def upgrade() -> None:
 
     CREATE TABLE public.timetable_slots (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      timetable_id uuid NOT NULL REFERENCES public.academic_timetables(id) ON DELETE RESTRICT,
+      timetable_id uuid NOT NULL,
       institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
       academic_session_id uuid NOT NULL REFERENCES public.academic_sessions(id) ON DELETE RESTRICT,
       class_id uuid NOT NULL REFERENCES public.institution_classes(id) ON DELETE RESTRICT,
-      teaching_assignment_id uuid NOT NULL REFERENCES public.teaching_assignments(id) ON DELETE RESTRICT,
+      teaching_assignment_id uuid NOT NULL,
       day_of_week smallint NOT NULL CHECK (day_of_week BETWEEN 1 AND 7),
       starts_at time NOT NULL,
       ends_at time NOT NULL,
@@ -47,7 +51,7 @@ def upgrade() -> None:
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
       CHECK (ends_at > starts_at),
-      CHECK (room IS NULL OR length(trim(room)) > 0)
+      CHECK (room IS NULL OR length(trim(room)) > 0),\n      CONSTRAINT fk_timetable_slot_timetable_scope\n        FOREIGN KEY (timetable_id,institution_id,academic_session_id,class_id)\n        REFERENCES public.academic_timetables(id,institution_id,academic_session_id,class_id) ON DELETE RESTRICT,\n      CONSTRAINT fk_timetable_slot_session_scope\n        FOREIGN KEY (academic_session_id,institution_id)\n        REFERENCES public.academic_sessions(id,institution_id) ON DELETE RESTRICT,\n      CONSTRAINT fk_timetable_slot_class_scope\n        FOREIGN KEY (class_id,institution_id)\n        REFERENCES public.institution_classes(id,institution_id) ON DELETE RESTRICT,\n      CONSTRAINT fk_timetable_slot_assignment_scope\n        FOREIGN KEY (teaching_assignment_id,institution_id,class_id)\n        REFERENCES public.teaching_assignments(id,institution_id,class_id) ON DELETE RESTRICT
     );
     CREATE INDEX timetable_slots_schedule_idx
       ON public.timetable_slots(institution_id,academic_session_id,day_of_week,starts_at);
