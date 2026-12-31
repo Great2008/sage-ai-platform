@@ -15,6 +15,7 @@ import {
   getClassEnrolments,
   assignTeacher,
   getClassAssignments,
+  removeTeacherAssignment,
   type InstitutionMember,
   type ClassEnrolment,
   type TeachingAssignment,
@@ -146,6 +147,20 @@ export default function AcademicOrganisationPage() {
     } finally { setSaving(false); }
   }
 
+  async function revokeAssignment(assignment: TeachingAssignment) {
+    if (role !== "institution_admin" || !selectedClassId) return;
+    if (!window.confirm(`Remove ${assignment.teacher_name} from ${assignment.subject} in this class? Historical academic records will remain.`)) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await removeTeacherAssignment(selectedClassId, assignment.id);
+      const result = await getClassAssignments(selectedClassId);
+      setAssignments(result.assignments);
+      setNotice("Teaching assignment removed. Existing results and historical records were preserved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove teaching assignment.");
+    } finally { setSaving(false); }
+  }
+
   async function addTeacherToClass(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedClassId || !selectedTeacherId || !assignmentSubject.trim()) return;
@@ -251,7 +266,10 @@ export default function AcademicOrganisationPage() {
             ))}
             <h3 style={{ color: "#30243b", fontSize: 15, marginTop: 18 }}>Assigned teachers</h3>
             {assignments.length === 0 ? <p style={{ color: "#6b6472", fontSize: 13 }}>No active teaching assignments.</p> : assignments.map((assignment) => (
-              <p key={assignment.id} style={{ borderTop: "1px solid #eee9f2", padding: "9px 0", margin: 0, color: "#4c4058", fontSize: 13 }}>{assignment.teacher_name} · {assignment.subject}</p>
+              <div key={assignment.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, borderTop: "1px solid #eee9f2", padding: "9px 0", color: "#4c4058", fontSize: 13 }}>
+                <span>{assignment.teacher_name} · {assignment.subject}</span>
+                {role === "institution_admin" && <button type="button" disabled={saving} onClick={() => void revokeAssignment(assignment)} style={secondary}>Remove assignment</button>}
+              </div>
             ))}
           </section>
         )}
