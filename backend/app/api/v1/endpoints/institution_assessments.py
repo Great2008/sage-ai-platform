@@ -329,3 +329,72 @@ def assessment_results(assessment_id: UUID, db: Session = Depends(get_authentica
         "score": float(row["score"]), "correct_count": row["correct_count"],
         "total_questions": row["total_questions"], "submitted_at": row["submitted_at"].isoformat(),
     } for row in rows]}
+
+
+@router.get("/gradebook")
+def institution_gradebook(
+    class_id: UUID | None = None,
+    subject: str | None = None,
+    db: Session = Depends(get_authenticated_db),
+):
+    """Return assessment-level learner results for authorised school staff."""
+    actor = _actor(db, ("institution_admin", "teacher"))
+    clean_subject = (subject or "").strip()
+    if len(clean_subject) > 150:
+        raise HTTPException(422, "Subject filter is too long.")
+    rows = db.execute(text("""
+      SELECT a.id AS assessment_id, a.title AS assessment_title, a.subject,
+             a.due_at, c.id AS class_id, c.name AS class_name,
+             u.id AS student_user_id, u.full_name AS student_name,
+             count(at.id)::integer AS attempts_count,
+             max(at.score) AS best_score,
+             max(at.submitted_at) AS latest_submitted_at
+      FROM public.institution_assessments a
+      JOIN public.institution_classes c
+        ON c.id=a.class_id AND c.institution_id=a.institution_id
+      JOIN public.student_enrolments se
+        ON se.class_id=a.class_id AND se.institution_id=a.institution_id
+       AND se.status='active'
+      JOIN public.users u
+        ON u.id=se.student_user_id AND u.institution_id=a.institution_id
+       AND u.role='student' AND u.is_active=true
+      LEFT JOIN public.institution_assessment_attempts at
+        ON at.assessment_id=a.id AND at.student_user_id=u.id
+       AND at.institution_id=a.institution_id AND at.class_id=a.class_id
+      WHERE a.institution_id=:school
+        AND a.status IN ('published','closed')
+        AND (:class_id IS NULL OR c.id=:class_id)
+        AND (:subject='' OR lower(a.subject)=lower(:subject))
+        AND (:is_admin OR EXISTS (
+          SELECT 1 FROM public.teaching_assignments ta
+          WHERE ta.id=a.teaching_assignment_id AND ta.institution_id=:school
+            AND ta.teacher_user_id=:actor AND ta.is_active=true
+        ))
+      GROUP BY a.id,a.title,a.subject,a.due_at,c.id,c.name,u.id,u.full_name
+      ORDER BY c.name,a.subject,a.due_at DESC,u.full_name
+      LIMIT 10000
+    """), {
+        "school": actor.institution_id,
+        "class_id": class_id,
+        "subject": clean_subject,
+        "is_admin": actor.role == "institution_admin",
+        "actor": actor.id,
+    }).mappings().all()
+    return {
+        "rows": [{
+            "assessment_id": str(row["assessment_id"]),
+            "assessment_title": row["assessment_title"],
+            "subject": row["subject"],
+            "due_at": row["due_at"].isoformat(),
+            "class_id": str(row["class_id"]),
+            "class_name": row["class_name"],
+            "student_user_id": str(row["student_user_id"]),
+            "student_name": row["student_name"],
+            "attempts_count": row["attempts_count"],
+            "best_score": float(row["best_score"]) if row["best_score"] is not None else None,
+            "latest_submitted_at": row["latest_submitted_at"].isoformat()
+                if row["latest_submitted_at"] else None,
+        } for row in rows],
+        "truncated": len(rows) == 10000,
+    }
+}
