@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     # Internal prepaid attendance SMS dispatcher; keep the secret stable and private.
     SAGE_SMS_DISPATCH_SECRET: str | None = None
+    SAGE_LEARNER_REMINDER_SECRET: str | None = None
     # Selected transactional SMS gateway for Nigerian school notifications.
     SMS_PROVIDER: str = "africas_talking"
     PAYSTACK_SECRET_KEY: str | None = None
