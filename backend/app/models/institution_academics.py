@@ -2,7 +2,7 @@ import uuid
 
 from sqlalchemy import (
     Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer,
-    String, Time, Uuid, func
+    String, Time, Uuid, UniqueConstraint, func
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -126,4 +126,20 @@ class TimetableSlot(Base):
     lesson_topic: Mapped[str | None] = mapped_column(String(250), nullable=True)
     created_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+class ClassLessonAssignment(Base):
+    __tablename__ = "class_lesson_assignments"
+    __table_args__ = (
+        CheckConstraint("is_active IN (true, false)", name="ck_class_lesson_assignments_active"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    institution_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("institutions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    class_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("institution_classes.id", ondelete="RESTRICT"), nullable=False, index=True)
+    lesson_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("lessons.id", ondelete="RESTRICT"), nullable=False, index=True)
+    lesson_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("lesson_versions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    assigned_by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    due_at: Mapped[object | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    assigned_at: Mapped[object] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
