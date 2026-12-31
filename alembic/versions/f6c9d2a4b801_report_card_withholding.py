@@ -85,6 +85,48 @@ def upgrade() -> None:
           AND actor.id=actor_user_id
       ));
 
+
+    CREATE FUNCTION public.sage_guard_report_card_teacher_update()
+    RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
+    SET search_path = public, pg_temp AS $sage$
+    DECLARE actor_role text;
+    BEGIN
+      SELECT actor.role INTO actor_role
+      FROM public.users actor
+      WHERE actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+        AND actor.is_active=true
+        AND actor.institution_id=OLD.institution_id;
+
+      IF actor_role='teacher' AND (
+        NEW.id IS DISTINCT FROM OLD.id
+        OR NEW.institution_id IS DISTINCT FROM OLD.institution_id
+        OR NEW.template_id IS DISTINCT FROM OLD.template_id
+        OR NEW.academic_session_id IS DISTINCT FROM OLD.academic_session_id
+        OR NEW.class_id IS DISTINCT FROM OLD.class_id
+        OR NEW.student_user_id IS DISTINCT FROM OLD.student_user_id
+        OR NEW.term IS DISTINCT FROM OLD.term
+        OR NEW.student_name IS DISTINCT FROM OLD.student_name
+        OR NEW.class_name IS DISTINCT FROM OLD.class_name
+        OR NEW.status IS DISTINCT FROM OLD.status
+        OR NEW.generated_by_user_id IS DISTINCT FROM OLD.generated_by_user_id
+        OR NEW.generated_at IS DISTINCT FROM OLD.generated_at
+        OR NEW.published_at IS DISTINCT FROM OLD.published_at
+        OR NEW.withheld_reason IS DISTINCT FROM OLD.withheld_reason
+        OR NEW.withheld_by_user_id IS DISTINCT FROM OLD.withheld_by_user_id
+        OR NEW.withheld_at IS DISTINCT FROM OLD.withheld_at
+        OR NEW.status_before_withholding IS DISTINCT FROM OLD.status_before_withholding
+      ) THEN
+        RAISE EXCEPTION 'Teachers may only edit draft report-card content.';
+      END IF;
+      RETURN NEW;
+    END
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_guard_report_card_teacher_update() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_guard_report_card_teacher_update() TO sage_app;
+    CREATE TRIGGER institution_report_card_teacher_update_guard
+      BEFORE UPDATE ON public.institution_report_cards
+      FOR EACH ROW EXECUTE FUNCTION public.sage_guard_report_card_teacher_update();
+
     DROP POLICY IF EXISTS report_cards_admin_update ON public.institution_report_cards;
     CREATE POLICY report_cards_staff_draft_or_admin_update
       ON public.institution_report_cards FOR UPDATE TO sage_app
