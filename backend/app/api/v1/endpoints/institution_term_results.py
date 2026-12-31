@@ -1,7 +1,5 @@
 """Official term results and auditable student promotion for school rosters."""
-from datetime import date
 from decimal import Decimal
-from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
