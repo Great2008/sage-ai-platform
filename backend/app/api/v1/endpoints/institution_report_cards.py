@@ -42,6 +42,7 @@ class ReportCardConfiguration(BaseModel):
             GradeBand(minimum_score=0, grade="F", remark="Needs improvement"),
         ], min_length=2, max_length=12
     )
+    subject_weights: dict[str, float] = Field(default_factory=dict)
     custom_fields: list[str] = Field(default_factory=list, max_length=12)
 
     @field_validator("grading_scale")
@@ -51,6 +52,14 @@ class ReportCardConfiguration(BaseModel):
         if len(scores) != len(set(scores)) or 0 not in scores:
             raise ValueError("Grade bands must have unique thresholds and include 0.")
         return sorted(value, key=lambda band: band.minimum_score, reverse=True)
+
+    @field_validator("subject_weights")
+    @classmethod
+    def validate_subject_weights(cls, value: dict[str, float]) -> dict[str, float]:
+        cleaned = {key.strip(): weight for key, weight in value.items()}
+        if any(not key or not 0 < weight <= 100 for key, weight in cleaned.items()):
+            raise ValueError("Subject weights must have non-empty names and values above 0 up to 100.")
+        return cleaned
 
     @field_validator("logo_url")
     @classmethod
