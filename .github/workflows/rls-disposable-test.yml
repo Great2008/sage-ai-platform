@@ -153,7 +153,7 @@ jobs:
       - name: Verify roles cannot bypass RLS
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
+          DO $guardian_privileges$
           BEGIN
             IF NOT has_function_privilege('sage_app_login', 'public.sage_guardian_published_report_cards()', 'EXECUTE')
                OR has_function_privilege('anon', 'public.sage_guardian_published_report_cards()', 'EXECUTE') THEN
@@ -180,7 +180,7 @@ jobs:
               RAISE EXCEPTION 'application roles must not own protected tables';
             END IF;
           END
-          $$;
+          $guardian_privileges$;
           SQL
 
       - name: Run cross-learner RLS isolation tests
