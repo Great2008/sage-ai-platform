@@ -18,7 +18,7 @@ const muted: React.CSSProperties = { color: "#6b6472", lineHeight: 1.55 };
 
 function csvCell(value: unknown): string {
   let text = value == null ? "" : String(value);
-  if (/^[=+@-]/.test(text) || text.startsWith("\\t") || text.startsWith("\\r")) text = "'" + text;
+  if (/^[=+@-]/.test(text) || text.startsWith("\t") || text.startsWith("\r")) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
@@ -71,7 +71,7 @@ export default function InstitutionGradebookPage() {
       row.best_score === null ? "Not submitted" : row.best_score,
       row.attempts_count, row.due_at, row.latest_submitted_at ?? "",
     ])].map(line => line.map(csvCell).join(","));
-    const blob = new Blob(["\\uFEFF" + lines.join("\\r\\n")], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url; anchor.download = "reads-school-gradebook.csv"; anchor.click();
