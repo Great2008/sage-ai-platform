@@ -106,3 +106,11 @@ export function getClassAssignments(classId: string) {
     `/api/v1/institutions/academic/classes/${encodeURIComponent(classId)}/assignments`,
   );
 }
+
+
+export function removeTeacherAssignment(classId: string, assignmentId: string) {
+  return sageApiFetch<{ assignment_id: string; is_active: boolean }>(
+    `/api/v1/institutions/academic/classes/${encodeURIComponent(classId)}/assignments/${encodeURIComponent(assignmentId)}`,
+    { method: "DELETE" },
+  );
+}

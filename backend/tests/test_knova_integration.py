@@ -3,7 +3,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from app.api.v1.endpoints.integration import (ClassesRequest, KnovaIdentityPayload, KnovaMigrationPayload, LinkRequest, signature_for, signature_is_valid)
+from app.api.v1.endpoints.integration import (ClassesRequest, GuardianReportCardsPayload, KnovaIdentityPayload, KnovaMigrationPayload, LinkRequest, signature_for, signature_is_valid)
 
 SECRET = "x" * 40
 BODY = b'{"link_ref":"7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11"}'
@@ -71,6 +71,25 @@ class SharedIdentityRequestTests(unittest.TestCase):
                 full_name="Ada Obi",
                 knova_role="super_admin",
             )
+
+
+    def test_guardian_report_card_payload_requires_central_identity_and_email(self):
+        data = GuardianReportCardsPayload(
+            central_user_id="7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11",
+            email="parent@example.com",
+        )
+        self.assertEqual(data.email, "parent@example.com")
+
+    def test_guardian_report_card_payload_rejects_missing_identity(self):
+        with self.assertRaises(ValidationError):
+            GuardianReportCardsPayload(email="parent@example.com")
+
+    def test_guardian_report_card_action_signature_is_scoped(self):
+        stamp = str(int(time.time()))
+        action = "knova.guardian.report-cards.list"
+        signature = signature_for(SECRET, stamp, action, BODY)
+        self.assertTrue(signature_is_valid(SECRET, action, stamp, signature, BODY))
+        self.assertFalse(signature_is_valid(SECRET, "knova.guardian.collectors.list", stamp, signature, BODY))
 
     def test_shared_identity_signatures_are_action_scoped(self):
         for action in ("knova.account.migrate", "knova.user.provision"):

@@ -543,3 +543,47 @@ async def request_guardian_collector(request: Request, db: Session = Depends(get
         "status": "pending_school",
         "message": "The school must approve this temporary collector credential before it can be used.",
     }
+
+class GuardianReportCardsPayload(BaseModel):
+    central_user_id: UUID
+    email: str = Field(min_length=3, max_length=254)
+
+
+@router.post("/guardian-report-cards")
+async def get_guardian_report_cards(request: Request, db: Session = Depends(get_db)):
+    """Return published reports to KNOVA after verifying the shared guardian identity."""
+    raw_body = await request.body()
+    _verify_knova_identity_request(request, raw_body, "knova.guardian.report-cards.list")
+    data = parse(GuardianReportCardsPayload, raw_body)
+    email = data.email.strip().casefold()
+    if "@" not in email:
+        raise HTTPException(422, "Invalid email address")
+    await _verify_central_sage_user(data.central_user_id, email)
+    db.execute(
+        text("SELECT set_config('sage.auth_user_id', :auth_user_id, true)"),
+        {"auth_user_id": str(data.central_user_id)},
+    )
+    rows = db.execute(text("""
+        SELECT out_id,out_snapshot,out_published_at
+        FROM public.sage_guardian_published_report_cards()
+        ORDER BY out_published_at DESC NULLS LAST
+        LIMIT 100
+    """)).mappings().all()
+    official_rows = db.execute(text("""
+        SELECT out_id,out_snapshot,out_published_at
+        FROM public.sage_guardian_published_term_results()
+        ORDER BY out_published_at DESC NULLS LAST
+        LIMIT 100
+    """)).mappings().all()
+    cards = [{
+        "id": str(row["out_id"]),
+        "snapshot": row["out_snapshot"],
+        "published_at": row["out_published_at"].isoformat() if row["out_published_at"] else None,
+    } for row in rows]
+    cards.extend({
+        "id": str(row["out_id"]),
+        "snapshot": row["out_snapshot"],
+        "published_at": row["out_published_at"].isoformat() if row["out_published_at"] else None,
+    } for row in official_rows)
+    cards.sort(key=lambda item: item["published_at"] or "", reverse=True)
+    return {"report_cards": cards[:100]}
