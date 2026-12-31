@@ -66,7 +66,14 @@ def upgrade() -> None:
         JOIN public.reads_guardian_school_access ga
           ON ga.knova_link_ref = school_link.link_ref
          AND ga.institution_id = r.institution_id
+         AND ga.child_auth_user_id IS NOT NULL
+         AND ga.guardian_auth_user_id::text = current_setting('sage.auth_user_id', true)
          AND ga.status = 'active'
+        JOIN public.users child
+          ON child.auth_user_id = ga.child_auth_user_id
+         AND child.institution_id = r.institution_id
+         AND child.role = 'student'
+         AND child.is_active = true
         WHERE r.status = 'published'
           AND EXISTS (
             SELECT 1 FROM public.users guardian
@@ -75,7 +82,7 @@ def upgrade() -> None:
               AND guardian.is_active = true
               AND guardian.institution_id IS NULL
           )
-        GROUP BY ss.id, r.academic_session_id, r.term, i.name, ss.full_name, c.name, ac.name
+        GROUP BY ss.id, r.academic_session_id, r.term, c.id, ac.id, i.name, ss.full_name, c.name, ac.name
         ORDER BY max(r.published_at) DESC NULLS LAST
         LIMIT 100
       $sage$;
