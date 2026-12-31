@@ -18,7 +18,7 @@ const muted: React.CSSProperties = { color: "#6b6472", lineHeight: 1.55 };
 
 function csvCell(value: unknown): string {
   let text = value == null ? "" : String(value);
-  if (/^[=+@\\-\\t\\r]/.test(text)) text = "'" + text;
+  if (/^[=+@-]/.test(text) || text.startsWith("\\t") || text.startsWith("\\r")) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
