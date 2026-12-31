@@ -8,6 +8,7 @@ on:
       - "backend/app/models/**"
       - "backend/app/api/v1/endpoints/student_profile.py"
       - "backend/app/api/v1/endpoints/tutor.py"
+      - "backend/app/api/v1/endpoints/attendance_reports.py"
       - "backend/app/api/v1/endpoints/lessons.py"
       - "backend/alembic/versions/**"
       - "backend/tests/test_lesson_validation.py"
