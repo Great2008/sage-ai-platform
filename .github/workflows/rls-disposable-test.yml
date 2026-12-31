@@ -769,6 +769,39 @@ jobs:
             END IF;
           END
           $body$;
+          -- Legacy class-code links remain visible and revocable after the roster migration.
+          RESET ROLE;
+          INSERT INTO public.knova_student_links (
+            link_ref, institution_id, class_id, display_name, status, terms_version
+          ) VALUES (
+            '90000000-0000-4000-8000-000000000009',
+            '10000000-0000-4000-8000-000000000001',
+            '40000000-0000-4000-8000-000000000001',
+            'Legacy pending guardian link', 'pending_guardian', 'legacy-test'
+          );
+          DO $body$
+          DECLARE v_institution text; v_class text; v_status text;
+          BEGIN
+            SELECT out_institution, out_class, out_status
+              INTO v_institution, v_class, v_status
+            FROM public.sage_v2_integration_link_status(
+              '90000000-0000-4000-8000-000000000009'
+            );
+            IF v_institution IS NULL OR v_status <> 'pending_guardian' OR v_class IS NOT NULL THEN
+              RAISE EXCEPTION 'FAIL: legacy KNOVA link status was not preserved';
+            END IF;
+            IF NOT public.sage_v2_integration_revoke_link(
+              '90000000-0000-4000-8000-000000000009'
+            ) THEN
+              RAISE EXCEPTION 'FAIL: legacy KNOVA link could not be revoked';
+            END IF;
+            IF (SELECT status FROM public.knova_student_links
+                WHERE link_ref='90000000-0000-4000-8000-000000000009') <> 'revoked' THEN
+              RAISE EXCEPTION 'FAIL: legacy KNOVA link revoke was not persisted';
+            END IF;
+          END
+          $body$;
+
           ROLLBACK;
           RESET ROLE;
           SQL
