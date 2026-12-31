@@ -15,7 +15,7 @@ type Configuration = {
   subject_weights: Record<string, number>; custom_fields: string[];
 };
 type Template = { id: string; name: string; configuration: Configuration; is_default: boolean };
-type ReportCard = { id: string; student_name: string; class_name: string; status: string; published_at: string | null };
+type ReportCard = { id: string; student_name: string; class_name: string; status: string; published_at: string | null; withheld_reason?: string | null; snapshot?: { attendance?: string | null; class_position?: string | null; teacher_comment?: string | null; principal_comment?: string | null; next_term_begins?: string | null } };
 
 const defaults: Configuration = {
   school_name: "", school_address: "", logo_url: "", primary_colour: "#4b267d",
@@ -55,6 +55,8 @@ export default function SchoolReportCardsPage() {
   const [subjectWeightText, setSubjectWeightText] = useState("");
   const [termStartsOn, setTermStartsOn] = useState("");
   const [termEndsOn, setTermEndsOn] = useState("");
+  const [draftEdits, setDraftEdits] = useState<Record<string, Record<string, string>>>({});
+  const [withholdReasons, setWithholdReasons] = useState<Record<string, string>>({});
 
   const selectedClass = classes.find(item => item.id === classId);
   const selectedSession = sessions.find(item => item.id === selectedClass?.academic_session_id);
@@ -112,12 +114,19 @@ export default function SchoolReportCardsPage() {
   }
 
   async function loadReports() {
-    if (!selectedClass || !selectedSession || !term.trim() || !termStartsOn || !termEndsOn || termEndsOn < termStartsOn) return;
+    if (!selectedClass || !selectedSession || !term.trim()) return;
     setBusy(true); setError("");
     try {
       const params = new URLSearchParams({ class_id: selectedClass.id, academic_session_id: selectedSession.id, term });
       const data = await sageApiFetch<{ report_cards: ReportCard[] }>("/api/v1/institution-report-cards/class?" + params.toString());
       setReports(data.report_cards);
+      setDraftEdits(Object.fromEntries(data.report_cards.map(item => [item.id, {
+        attendance: item.snapshot?.attendance ?? "",
+        class_position: item.snapshot?.class_position ?? "",
+        teacher_comment: item.snapshot?.teacher_comment ?? "",
+        principal_comment: item.snapshot?.principal_comment ?? "",
+        next_term_begins: item.snapshot?.next_term_begins ?? "",
+      }])));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load report cards."); }
     finally { setBusy(false); }
   }
@@ -145,6 +154,46 @@ export default function SchoolReportCardsPage() {
       setNotice(data.published_count + " report cards published.");
       await loadReports();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not publish report cards."); }
+    finally { setBusy(false); }
+  }
+
+
+  async function saveDraft(item: ReportCard) {
+    const values = draftEdits[item.id] ?? {};
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await sageApiFetch("/api/v1/institution-report-cards/" + item.id + "/draft", {
+        method: "PUT", body: JSON.stringify(values),
+      });
+      setNotice("Draft details saved for " + item.student_name + ".");
+      await loadReports();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not save report details."); }
+    finally { setBusy(false); }
+  }
+
+  async function withhold(item: ReportCard) {
+    const reason = (withholdReasons[item.id] ?? "").trim();
+    if (reason.length < 10) { setError("Enter a clear withholding reason of at least 10 characters."); return; }
+    if (!window.confirm("Withhold " + item.student_name + "'s result? The learner will no longer see it.")) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await sageApiFetch("/api/v1/institution-report-cards/" + item.id + "/withhold", {
+        method: "POST", body: JSON.stringify({ reason }),
+      });
+      setNotice("Result withheld. The reason has been recorded.");
+      await loadReports();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not withhold this result."); }
+    finally { setBusy(false); }
+  }
+
+  async function release(item: ReportCard) {
+    if (!window.confirm("Release this withheld result? Previously published results will become visible again.")) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await sageApiFetch("/api/v1/institution-report-cards/" + item.id + "/release", { method: "POST" });
+      setNotice("Withholding lifted. The result's previous draft/published state has been restored.");
+      await loadReports();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not release this result."); }
     finally { setBusy(false); }
   }
 
@@ -214,9 +263,25 @@ export default function SchoolReportCardsPage() {
           <button type="button" onClick={()=>void publish()} disabled={busy||!reports.some(item=>item.status==="draft")} style={secondary}>Publish draft batch</button>
         </div>
         <div style={{marginTop:16}}>
-          {reports.length===0?<p style={{color:"#6b6472",fontSize:13}}>No batch loaded yet.</p>:reports.map(item=><div key={item.id} style={{display:"flex",justifyContent:"space-between",gap:12,borderTop:"1px solid #eee9f2",padding:"11px 0",fontSize:14}}>
-            <strong style={{color:"#30243b"}}>{item.student_name}</strong><span style={{color:item.status==="published"?"#176b40":"#805d9e",fontWeight:700,fontSize:12}}>{item.status.toUpperCase()}</span>
-          </div>)}
+          {reports.length===0?<p style={{color:"#6b6472",fontSize:13}}>No batch loaded yet.</p>:reports.map(item=><article key={item.id} style={{borderTop:"1px solid #eee9f2",padding:"14px 0",fontSize:14}}>
+            <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+              <strong style={{color:"#30243b"}}>{item.student_name}</strong>
+              <span style={{color:item.status==="published"?"#176b40":item.status==="withheld"?"#a23b3b":"#805d9e",fontWeight:700,fontSize:12}}>{item.status.toUpperCase()}</span>
+            </div>
+            {item.status==="withheld"&&<p style={{background:"#fff5f2",padding:10,borderRadius:8,color:"#8a3325",fontSize:13}}>Withheld reason: {item.withheld_reason}</p>}
+            {item.status==="draft"&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:10,marginTop:12}}>
+              {([["attendance","Attendance summary"],["class_position","Class position"],["teacher_comment","Class teacher comment"],["principal_comment","Principal comment"],["next_term_begins","Next term begins"]] as [string,string][]).map(([key,label])=><label key={key} style={field}>{label}
+                {key.includes("comment")?<textarea rows={3} value={draftEdits[item.id]?.[key]??""} onChange={e=>setDraftEdits(current=>({...current,[item.id]:{...current[item.id],[key]:e.target.value}}))} style={input}/>:<input value={draftEdits[item.id]?.[key]??""} onChange={e=>setDraftEdits(current=>({...current,[item.id]:{...current[item.id],[key]:e.target.value}}))} style={input}/>}
+              </label>)}
+              <div style={{display:"flex",alignItems:"end"}}><button type="button" disabled={busy} onClick={()=>void saveDraft(item)} style={secondary}>Save report details</button></div>
+            </div>}
+            {item.status!=="withheld"?<div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:12,alignItems:"end"}}>
+              <label style={{...field,flex:1,minWidth:220}}>Withholding reason (required)
+                <input value={withholdReasons[item.id]??""} onChange={e=>setWithholdReasons(current=>({...current,[item.id]:e.target.value}))} maxLength={500} placeholder="e.g. Outstanding fees or pending disciplinary review" style={input}/>
+              </label>
+              <button type="button" disabled={busy||(withholdReasons[item.id]??"").trim().length<10} onClick={()=>void withhold(item)} style={{...secondary,color:"#9b3329",borderColor:"#e7c3bd"}}>Withhold result</button>
+            </div>:<button type="button" disabled={busy} onClick={()=>void release(item)} style={{...secondary,marginTop:10}}>Release result</button>}
+          </article>)}
         </div>
       </section>
       <aside style={{color:"#6b6472",fontSize:12,lineHeight:1.6}}>This release calculates subject averages from each learner's best submitted class-assessment scores. Attendance, class position and qualitative comments are shown as configurable sections but are not yet populated automatically. They are never invented. Class scores remain separate from verified learning mastery.</aside>
