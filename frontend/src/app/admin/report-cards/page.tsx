@@ -52,6 +52,9 @@ export default function SchoolReportCardsPage() {
   const [notice, setNotice] = useState("");
   const [bandText, setBandText] = useState("80|A|Excellent\n70|B|Very good\n60|C|Good\n50|D|Pass\n0|F|Needs improvement");
   const [customFieldText, setCustomFieldText] = useState("");
+  const [subjectWeightText, setSubjectWeightText] = useState("");
+  const [termStartsOn, setTermStartsOn] = useState("");
+  const [termEndsOn, setTermEndsOn] = useState("");
 
   const selectedClass = classes.find(item => item.id === classId);
   const selectedSession = sessions.find(item => item.id === selectedClass?.academic_session_id);
@@ -74,6 +77,7 @@ export default function SchoolReportCardsPage() {
         setTemplateName(item.name); setConfig(item.configuration);
         setBandText(item.configuration.grading_scale.map(b => [b.minimum_score,b.grade,b.remark].join("|")).join("\n"));
         setCustomFieldText(item.configuration.custom_fields.join(", "));
+        setSubjectWeightText(Object.entries(item.configuration.subject_weights ?? {}).map(([subject,weight])=>subject+"|"+weight).join("\n"));
       }
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load report card settings."); }
     finally { setLoading(false); }
@@ -89,7 +93,16 @@ export default function SchoolReportCardsPage() {
         if (!minimum || !grade || !remark || !Number.isInteger(Number(minimum))) throw new Error("Use one grade band per line: minimum score | grade | remark.");
         return { minimum_score: Number(minimum), grade, remark };
       });
-      const configuration = { ...config, grading_scale, custom_fields: customFieldText.split(",").map(v => v.trim()).filter(Boolean) };
+      const subject_weights: Record<string, number> = {};
+      for (const line of subjectWeightText.split("\n").filter(value => value.trim())) {
+        const [subject, weight] = line.split("|").map(value => value.trim());
+        const numericWeight = Number(weight);
+        if (!subject || !Number.isFinite(numericWeight) || numericWeight <= 0 || numericWeight > 100) {
+          throw new Error("Use one subject weight per line: subject | weight (greater than 0 and up to 100).");
+        }
+        subject_weights[subject] = numericWeight;
+      }
+      const configuration = { ...config, grading_scale, subject_weights, custom_fields: customFieldText.split(",").map(v => v.trim()).filter(Boolean) };
       await sageApiFetch("/api/v1/institution-report-cards/template", {
         method: "PUT", body: JSON.stringify({ name: templateName, configuration }),
       });
@@ -173,6 +186,10 @@ export default function SchoolReportCardsPage() {
         <label style={{...field,marginTop:18}}>Additional school-defined fields (comma-separated)
           <input value={customFieldText} onChange={e=>setCustomFieldText(e.target.value)} placeholder="Club participation, Leadership, Special awards" style={input}/>
         </label>
+        <label style={{...field,marginTop:18}}>Subject weighting (optional)
+          <textarea value={subjectWeightText} onChange={e=>setSubjectWeightText(e.target.value)} rows={3} placeholder={"Mathematics | 2\nEnglish | 1"} style={{...input,fontFamily:"monospace"}}/>
+          <span style={{fontWeight:400,color:"#6b6472"}}>Subjects without a weight use 1.0. The overall average uses these weights.</span>
+        </label>
       </section>
       <section style={panel}>
         <h2 style={{ marginTop: 0, color: "#30243b" }}>School grading scale</h2>
@@ -188,9 +205,11 @@ export default function SchoolReportCardsPage() {
           <label style={field}>Class<select value={classId} onChange={e=>{setClassId(e.target.value);setReports([]);}} style={input}><option value="">Select class</option>{classes.map(item=><option key={item.id} value={item.id}>{item.name} · {item.grade_level}</option>)}</select></label>
           <label style={field}>Academic session<input readOnly value={selectedSession?.name ?? "Choose a class"} style={input}/></label>
           <label style={field}>Term<input value={term} onChange={e=>setTerm(e.target.value)} maxLength={80} placeholder="First Term" style={input}/></label>
+          <label style={field}>Term starts<input type="date" value={termStartsOn} onChange={e=>setTermStartsOn(e.target.value)} style={input}/></label>
+          <label style={field}>Term ends<input type="date" min={termStartsOn || undefined} value={termEndsOn} onChange={e=>setTermEndsOn(e.target.value)} style={input}/></label>
         </div>
         <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:14}}>
-          <button type="button" onClick={()=>void generate()} disabled={busy||!selectedClass||!selectedSession||!term.trim()} style={primary}>Generate draft reports</button>
+          <button type="button" onClick={()=>void generate()} disabled={busy||!selectedClass||!selectedSession||!term.trim()||!termStartsOn||!termEndsOn||termEndsOn<termStartsOn} style={primary}>Generate draft reports</button>
           <button type="button" onClick={()=>void loadReports()} disabled={busy||!selectedClass||!selectedSession||!term.trim()} style={secondary}>Load existing batch</button>
           <button type="button" onClick={()=>void publish()} disabled={busy||!reports.some(item=>item.status==="draft")} style={secondary}>Publish draft batch</button>
         </div>
