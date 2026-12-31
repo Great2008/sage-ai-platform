@@ -53,9 +53,11 @@ def upgrade() -> None:
               actor.role='institution_admin'
               OR (actor.role='teacher' AND EXISTS (
                 SELECT 1 FROM public.teaching_assignments ta
+                JOIN public.lessons l ON l.id=class_lesson_assignments.lesson_id
                 WHERE ta.class_id=class_lesson_assignments.class_id
                   AND ta.institution_id=class_lesson_assignments.institution_id
                   AND ta.teacher_user_id=actor.id AND ta.is_active=true
+                  AND ta.subject=l.subject
               ))
               OR (actor.role='student' AND EXISTS (
                 SELECT 1 FROM public.student_enrolments se
