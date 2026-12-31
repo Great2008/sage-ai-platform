@@ -28,7 +28,8 @@ def upgrade() -> None:
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
       CHECK ((status='published' AND published_at IS NOT NULL)
-          OR (status<>'published' AND published_at IS NULL))
+          OR (status<>'published' AND published_at IS NULL)),
+      CONSTRAINT uq_academic_timetables_scope UNIQUE (id,institution_id,academic_session_id,class_id)
     );
     CREATE INDEX academic_timetables_school_session_idx
       ON public.academic_timetables(institution_id,academic_session_id,status);
@@ -51,7 +52,8 @@ def upgrade() -> None:
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
       CHECK (ends_at > starts_at),
-      CHECK (room IS NULL OR length(trim(room)) > 0),\n      CONSTRAINT fk_timetable_slot_timetable_scope\n        FOREIGN KEY (timetable_id,institution_id,academic_session_id,class_id)\n        REFERENCES public.academic_timetables(id,institution_id,academic_session_id,class_id) ON DELETE RESTRICT,\n      CONSTRAINT fk_timetable_slot_session_scope\n        FOREIGN KEY (academic_session_id,institution_id)\n        REFERENCES public.academic_sessions(id,institution_id) ON DELETE RESTRICT,\n      CONSTRAINT fk_timetable_slot_class_scope\n        FOREIGN KEY (class_id,institution_id)\n        REFERENCES public.institution_classes(id,institution_id) ON DELETE RESTRICT,\n      CONSTRAINT fk_timetable_slot_assignment_scope\n        FOREIGN KEY (teaching_assignment_id,institution_id,class_id)\n        REFERENCES public.teaching_assignments(id,institution_id,class_id) ON DELETE RESTRICT
+      CHECK (room IS NULL OR length(trim(room)) > 0),
+      CONSTRAINT fk_timetable_slot_timetable_scope\n        FOREIGN KEY (timetable_id,institution_id,academic_session_id,class_id)\n        REFERENCES public.academic_timetables(id,institution_id,academic_session_id,class_id) ON DELETE RESTRICT,\n      CONSTRAINT fk_timetable_slot_session_scope\n        FOREIGN KEY (academic_session_id,institution_id)\n        REFERENCES public.academic_sessions(id,institution_id) ON DELETE RESTRICT,\n      CONSTRAINT fk_timetable_slot_class_scope\n        FOREIGN KEY (class_id,institution_id)\n        REFERENCES public.institution_classes(id,institution_id) ON DELETE RESTRICT,\n      CONSTRAINT fk_timetable_slot_assignment_scope\n        FOREIGN KEY (teaching_assignment_id,institution_id,class_id)\n        REFERENCES public.teaching_assignments(id,institution_id,class_id) ON DELETE RESTRICT
     );
     CREATE INDEX timetable_slots_schedule_idx
       ON public.timetable_slots(institution_id,academic_session_id,day_of_week,starts_at);
