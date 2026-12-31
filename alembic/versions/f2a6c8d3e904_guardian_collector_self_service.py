@@ -235,6 +235,48 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Restore the original collector request validation before removing the new self-service functions.
+    op.execute("""
+    CREATE OR REPLACE FUNCTION public.sage_request_guardian_collector(
+      p_guardian uuid,p_child uuid,p_school_link uuid,p_collector_reads_id text,
+      p_credential_hash text,p_valid_from timestamptz,p_valid_until timestamptz,p_max_uses integer
+    )
+    RETURNS TABLE(out_authorization_id uuid,out_institution_id uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path=pg_catalog,public,pg_temp AS $sage$
+    DECLARE v_school uuid; v_collector uuid; v_id uuid;
+    BEGIN
+      SELECT institution_id INTO v_school FROM public.knova_link_requests
+      WHERE link_ref=p_school_link AND status='active';
+      IF v_school IS NULL OR NOT EXISTS (
+        SELECT 1 FROM public.reads_guardian_school_access
+        WHERE guardian_auth_user_id=p_guardian AND child_auth_user_id=p_child
+          AND institution_id=v_school AND knova_link_ref=p_school_link AND status='active'
+      ) THEN
+        RAISE EXCEPTION 'guardian_child_school_access_missing' USING ERRCODE='42501';
+      END IF;
+      SELECT c.auth_user_id INTO v_collector
+      FROM public.reads_identity_credentials c
+      JOIN public.users u ON u.auth_user_id=c.auth_user_id AND u.is_active
+      WHERE c.reads_user_id=p_collector_reads_id;
+      IF v_collector IS NULL OR v_collector IN (p_guardian,p_child) THEN
+        RAISE EXCEPTION 'collector_identity_invalid' USING ERRCODE='22023';
+      END IF;
+      IF p_valid_from < now()-interval '5 minutes' OR p_valid_until <= p_valid_from
+         OR p_valid_until > p_valid_from + interval '30 days'
+         OR p_max_uses NOT BETWEEN 1 AND 20 THEN
+        RAISE EXCEPTION 'collector_authorization_window_invalid' USING ERRCODE='22023';
+      END IF;
+      INSERT INTO public.reads_guardian_collector_authorizations(
+        guardian_auth_user_id,child_auth_user_id,collector_auth_user_id,credential_hash,
+        institution_id,valid_from,valid_until,max_uses,status
+      ) VALUES(p_guardian,p_child,v_collector,p_credential_hash,v_school,
+        p_valid_from,p_valid_until,p_max_uses,'pending_school')
+      RETURNING id INTO v_id;
+      RETURN QUERY SELECT v_id,v_school;
+    END
+    $sage$;
+    """)
     # Keep authorisation rows intact. Remove only the new management functions and trigger.
     op.execute("""
     DROP TRIGGER IF EXISTS reads_revoke_collectors_on_guardian_unlink
