@@ -112,7 +112,7 @@ export default function SchoolReportCardsPage() {
   }
 
   async function loadReports() {
-    if (!selectedClass || !selectedSession || !term.trim()) return;
+    if (!selectedClass || !selectedSession || !term.trim() || !termStartsOn || !termEndsOn || termEndsOn < termStartsOn) return;
     setBusy(true); setError("");
     try {
       const params = new URLSearchParams({ class_id: selectedClass.id, academic_session_id: selectedSession.id, term });
@@ -127,7 +127,7 @@ export default function SchoolReportCardsPage() {
     setBusy(true); setError(""); setNotice("");
     try {
       const data = await sageApiFetch<{ count: number }>("/api/v1/institution-report-cards/generate", {
-        method: "POST", body: JSON.stringify({ class_id: selectedClass.id, academic_session_id: selectedSession.id, term }),
+        method: "POST", body: JSON.stringify({ class_id: selectedClass.id, academic_session_id: selectedSession.id, term, term_starts_on: termStartsOn, term_ends_on: termEndsOn }),
       });
       setNotice(data.count + " draft report cards generated. Review the batch before publishing.");
       await loadReports();
