@@ -15,6 +15,7 @@ from app.api.v1.endpoints.attendance import router as attendance_router
 from app.api.v1.endpoints.institution_assessments import router as institution_assessments_router
 from app.api.v1.endpoints.institution_report_cards import router as institution_report_cards_router
 from app.api.v1.endpoints.institution_term_results import router as institution_term_results_router
+from app.api.v1.endpoints.institution_finance import router as institution_finance_router
 
 api_router = APIRouter()
 api_router.include_router(auth_router, prefix="/auth", tags=["authentication"])
@@ -33,3 +34,5 @@ api_router.include_router(attendance_router, tags=["Student attendance"])
 api_router.include_router(institution_assessments_router, prefix="/institution-assessments", tags=["Institution assessments"])
 api_router.include_router(institution_report_cards_router, prefix="/institution-report-cards", tags=["Institution report cards"])
 api_router.include_router(institution_term_results_router, prefix="/institution-academics", tags=["Official term results and promotion"])
+
+api_router.include_router(institution_finance_router, prefix="/institution-finance", tags=["Institution finance"])
