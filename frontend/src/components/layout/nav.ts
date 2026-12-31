@@ -12,6 +12,8 @@ const ID_CARDS: NavItem = { href: "/admin/id-cards", label: "ID Cards & Access",
 const ATTENDANCE: NavItem = { href: "/admin/attendance", label: "Attendance", hint: "Record student arrival and departure", Icon: ClipboardList };
 const ASSESSMENTS: NavItem = { href: "/admin/assessments", label: "Class Assessments", hint: "Create assessments and review class results", Icon: ClipboardCheck };
 const GRADEBOOK: NavItem = { href: "/admin/assessments/gradebook", label: "Gradebook", hint: "Review class assessment performance", Icon: ClipboardList };
+const REPORT_CARDS: NavItem = { href: "/admin/report-cards", label: "Report Cards", hint: "Customise, generate and publish school reports", Icon: ClipboardList };
+const MY_REPORT_CARDS: NavItem = { href: "/report-cards", label: "My Report Cards", hint: "View published school reports", Icon: ClipboardList };
 const MY_ASSESSMENTS: NavItem = { href: "/school-assessments", label: "My Assessments", hint: "Complete your class assessments", Icon: ClipboardCheck };
 const STUDENTS: NavItem = { href: "/admin/students", label: "Students", hint: "List, requests and school code", Icon: Users };
 const CLASSES: NavItem = { href: "/admin/academic", label: "Classes", hint: "Sessions, classes and teachers", Icon: School };
@@ -24,10 +26,10 @@ const SETTINGS: NavItem = { href: "/settings", label: "Settings", hint: "Your ac
 
 export function navFor(role: string | null): NavItem[] {
   switch (role) {
-    case "institution_admin": return [HOME, MY_ID, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, ASSESSMENTS, GRADEBOOK, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
+    case "institution_admin": return [HOME, MY_ID, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, ASSESSMENTS, GRADEBOOK, REPORT_CARDS, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
     case "teacher": return [HOME, MY_ID, ATTENDANCE, PICKUP, ASSESSMENTS, GRADEBOOK, STUDIO, SETTINGS];
     case "sage_superadmin": return [HOME, MY_ID, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
-    case "student": return [HOME, MY_ID, MY_ASSESSMENTS, SETTINGS];
+    case "student": return [HOME, MY_ID, MY_ASSESSMENTS, MY_REPORT_CARDS, SETTINGS];
     default: return [HOME, MY_ID, SETTINGS];
   }
 }
