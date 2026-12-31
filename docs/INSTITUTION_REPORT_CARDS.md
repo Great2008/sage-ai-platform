@@ -21,6 +21,6 @@ Authenticated guardian accounts can retrieve published report cards for their ac
 - The database function returns published snapshots only. Draft and withheld reports are never returned, and internal withholding reasons or audit history remain staff-only.
 - A revoked guardian relationship or revoked school link immediately removes report-card access; the guardian cannot select an arbitrary child or report-card identifier.
 - The guardian account must remain active and have the `guardian` role in the central SAGE identity record.
-- The family page is available from the guardian navigation and supports browser print / Save as PDF.
+- KNOVA's Parent & Guardian Portal displays these snapshots and supports browser print / Save as PDF. KNOVA synchronises the current guardian and school links before each report-card request; report cards are not exposed through a separate unsynchronised SAGE guardian page.
 
 The guardian query is a narrowly scoped, non-public database function. Execute permission is restricted to the SAGE application role; the underlying report-card table remains unavailable for direct guardian reads.
