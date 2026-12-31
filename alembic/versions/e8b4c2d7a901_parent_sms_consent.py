@@ -189,35 +189,6 @@ def upgrade() -> None:
     REVOKE ALL ON FUNCTION public.sage_refund_parent_verification_sms(uuid,text) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION public.sage_refund_parent_verification_sms(uuid,text) TO sage_app;
 
-    CREATE FUNCTION public.sage_parent_sms_schools()
-    RETURNS TABLE(institution_id uuid, school_name text, child_count bigint)
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path=pg_catalog,public,pg_temp AS $sage$
-      SELECT ga.institution_id,i.name,count(DISTINCT ga.child_auth_user_id)
-      FROM public.reads_guardian_school_access ga
-      JOIN public.institutions i ON i.id=ga.institution_id
-      JOIN public.users child ON child.auth_user_id=ga.child_auth_user_id
-      WHERE ga.guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
-        AND ga.status='active' AND child.is_active=true AND child.role='student'
-      GROUP BY ga.institution_id,i.name
-    $sage$;
-    REVOKE ALL ON FUNCTION public.sage_parent_sms_schools() FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION public.sage_parent_sms_schools() TO sage_app;
-
-    CREATE FUNCTION public.sage_parent_sms_children(p_school uuid)
-    RETURNS TABLE(child_auth_user_id uuid, child_name text)
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path=pg_catalog,public,pg_temp AS $sage$
-      SELECT ga.child_auth_user_id,child.full_name
-      FROM public.reads_guardian_school_access ga
-      JOIN public.users child ON child.auth_user_id=ga.child_auth_user_id
-      WHERE ga.guardian_auth_user_id::text=current_setting('sage.auth_user_id',true)
-        AND ga.institution_id=p_school AND ga.status='active'
-        AND child.is_active=true AND child.role='student'
-      ORDER BY child.full_name
-    $sage$;
-    REVOKE ALL ON FUNCTION public.sage_parent_sms_children(uuid) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION public.sage_parent_sms_children(uuid) TO sage_app;
     """)
 
 
