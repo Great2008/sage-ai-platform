@@ -15,7 +15,7 @@ type Configuration = {
   subject_weights: Record<string, number>; custom_fields: string[];
 };
 type Template = { id: string; name: string; configuration: Configuration; is_default: boolean };
-type ReportCard = { id: string; student_name: string; class_name: string; status: string; published_at: string | null; withheld_reason?: string | null; withholding_history?: {action:string;reason:string;created_at:string;actor_user_id:string}[]; snapshot?: { attendance?: string | null; class_position?: string | null; teacher_comment?: string | null; principal_comment?: string | null; next_term_begins?: string | null; behaviour?: Record<string,string>; skills?: Record<string,string>; custom_fields?: Record<string,string> } };
+type ReportCard = { id: string; student_name: string; class_name: string; status: string; published_at: string | null; withheld_reason?: string | null; withholding_history?: {action:string;reason:string;created_at:string;actor_user_id:string;actor_name?:string|null}[]; snapshot?: { attendance?: string | null; class_position?: string | null; teacher_comment?: string | null; principal_comment?: string | null; next_term_begins?: string | null; behaviour?: Record<string,string>; skills?: Record<string,string>; custom_fields?: Record<string,string> } };
 
 const defaults: Configuration = {
   school_name: "", school_address: "", logo_url: "", primary_colour: "#4b267d",
@@ -216,7 +216,7 @@ export default function SchoolReportCardsPage() {
   return <AppShell title="School Report Cards"><main style={{ maxWidth: 1080, margin: "0 auto", padding: "16px 0 48px" }}>
     <header style={{ marginBottom: 20 }}>
       <p style={{ color: "#6b4b8e", fontSize: 12, fontWeight: 800, letterSpacing: 1 }}>SCHOOL LEARNING</p>
-      <h1 style={{ color: "#2b2035", fontSize: 29, margin: "7px 0" }}>Customise report cards</h1>
+      <h1 style={{ color: "#2b2035", fontSize: 29, margin: "7px 0" }}>{role==="teacher"?"Complete class report cards":"Customise report cards"}</h1>
       <p style={{ color: "#6b6472", lineHeight: 1.6 }}>Set your school's grading scale, branding and the sections that appear on every learner's report.</p>
     </header>
     {error && <p role="alert" style={{ background: "#fff0f0", color: "#a23b3b", padding: 12, borderRadius: 9 }}>{error}</p>}
@@ -283,7 +283,7 @@ export default function SchoolReportCardsPage() {
             {item.status==="withheld"&&<p style={{background:"#fff5f2",padding:10,borderRadius:8,color:"#8a3325",fontSize:13}}>Withheld reason: {item.withheld_reason}</p>}
             {role==="institution_admin"&&(item.withholding_history?.length??0)>0&&<details style={{marginTop:8,color:"#62566d",fontSize:12}}>
               <summary>Withholding history ({item.withholding_history?.length})</summary>
-              {item.withholding_history?.map((event,index)=><p key={index}>{event.action.toUpperCase()} · {new Date(event.created_at).toLocaleString()} · {event.reason}</p>)}
+              {item.withholding_history?.map((event,index)=><p key={index}>{event.action.toUpperCase()} · {new Date(event.created_at).toLocaleString()} · {event.actor_name||"School staff"} · {event.reason}</p>)}
             </details>}
             {item.status==="draft"&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:10,marginTop:12}}>
               {([["attendance","Attendance summary"],["class_position","Class position"],["teacher_comment","Class teacher comment"],["principal_comment","Principal comment"],["next_term_begins","Next term begins"]] as [string,string][]).map(([key,label])=><label key={key} style={field}>{label}
@@ -303,7 +303,7 @@ export default function SchoolReportCardsPage() {
           </article>)}
         </div>
       </section>
-      <aside style={{color:"#6b6472",fontSize:12,lineHeight:1.6}}>This release calculates subject averages from each learner's best submitted class-assessment scores. Attendance, class position and qualitative comments are shown as configurable sections but are not yet populated automatically. They are never invented. Class scores remain separate from verified learning mastery.</aside>
+      <aside style={{color:"#6b6472",fontSize:12,lineHeight:1.6}}>Subject averages use each learner's best submitted class-assessment scores. Authorised teachers can complete draft attendance, class position, behaviour, skills and teacher comments for their assigned classes; administrators control principal comments, publication and withholding. Missing values are never invented. Class scores remain separate from verified learning mastery.</aside>
     </>}
   </main></AppShell>;
 }
