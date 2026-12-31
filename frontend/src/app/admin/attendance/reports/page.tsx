@@ -25,7 +25,7 @@ function todayLocal() {
   const offset = now.getTimezoneOffset();
   return new Date(now.getTime() - offset * 60_000).toISOString().slice(0, 10);
 }
-function csvCell(value: unknown) {
+function formatDateTime(value: string, timezone: string) {\n  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(value));\n}\nfunction csvCell(value: unknown) {
   const raw = String(value ?? "");
   const safe = /^[=+@\\-\\t\\r]/.test(raw) ? "'" + raw : raw;
   return '"' + safe.replace(/"/g, '""') + '"';
@@ -111,7 +111,7 @@ export default function AttendanceReportsPage() {
                 <td style={td}><strong>{student.full_name}</strong><small style={small}>{student.email}</small></td>
                 <td style={td}>{student.arrival_count}</td><td style={td}>{student.departure_count}</td>
                 <td style={td}>{student.last_event_type === "arrived" ? "Arrived" : student.last_event_type === "departed" ? "Departed" : "No record"}</td>
-                <td style={td}>{student.last_event_at ? new Date(student.last_event_at).toLocaleString() : "—"}</td>
+                <td style={td}>{student.last_event_at ? formatDateTime(student.last_event_at, report.timezone_name) : "—"}</td>
               </tr>)}</tbody>
             </table>
           </div>
@@ -127,7 +127,7 @@ export default function AttendanceReportsPage() {
               <tbody>{report.events.map(event => <tr key={event.id}>
                 <td style={td}>{event.student_name}</td>
                 <td style={td}>{event.event_type === "arrived" ? "Arrived" : "Departed"}</td>
-                <td style={td}>{new Date(event.event_at).toLocaleString()}</td>
+                <td style={td}>{formatDateTime(event.event_at, report.timezone_name)}</td>
                 <td style={td}>{event.recorded_by_name || "School staff"}</td>
                 <td style={td}>{event.source.replace("_", " ")}</td>
               </tr>)}</tbody>
