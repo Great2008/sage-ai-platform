@@ -2,7 +2,7 @@ import unittest
 from pydantic import ValidationError
 
 from app.api.v1.endpoints.institution_report_cards import (
-    GradeBand, ReportCardConfiguration, SaveReportCardTemplate, _grade_for,
+    GradeBand, GenerateReportCards, ReportCardConfiguration, SaveReportCardTemplate, _grade_for,
 )
 
 
@@ -41,6 +41,23 @@ class ReportCardConfigurationTests(unittest.TestCase):
             SaveReportCardTemplate(
                 name="School template",
                 configuration={"unexpected": True},
+            )
+
+    def test_subject_weights_must_be_positive_and_bounded(self):
+        with self.assertRaises(ValidationError):
+            ReportCardConfiguration(subject_weights={"Mathematics": 0})
+        with self.assertRaises(ValidationError):
+            ReportCardConfiguration(subject_weights={"English": 101})
+        config = ReportCardConfiguration(subject_weights={"Mathematics": 2, "English": 1})
+        self.assertEqual(config.subject_weights["Mathematics"], 2)
+
+    def test_report_generation_requires_valid_term_dates(self):
+        with self.assertRaises(ValidationError):
+            GenerateReportCards(
+                class_id="10000000-0000-4000-8000-000000000001",
+                academic_session_id="20000000-0000-4000-8000-000000000001",
+                term="First Term", term_starts_on="2026-09-01",
+                term_ends_on="2026-08-31",
             )
 
     def test_grade_bands_are_sorted_highest_first(self):
