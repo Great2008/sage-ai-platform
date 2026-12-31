@@ -322,7 +322,8 @@ jobs:
 
           INSERT INTO institution_report_cards
             (id,institution_id,template_id,academic_session_id,class_id,student_user_id,
-             term,student_name,class_name,snapshot,status,generated_by_user_id,published_at)
+             term,student_name,class_name,snapshot,status,generated_by_user_id,published_at,
+             withheld_reason,withheld_by_user_id,withheld_at,status_before_withholding)
           VALUES
             ('a2000000-0000-4000-8000-000000000001',
              '10000000-0000-4000-8000-000000000001',
@@ -332,7 +333,8 @@ jobs:
              '10000000-0000-4000-8000-000000000031',
              'First Term','Student A','JSS 2 A',
              '{"learner_name":"Student A","school_name":"Institution A"}'::jsonb,
-             'published','10000000-0000-4000-8000-000000000011',now()),
+             'published','10000000-0000-4000-8000-000000000011',now(),
+             NULL,NULL,NULL,NULL),
             ('a2000000-0000-4000-8000-000000000002',
              '10000000-0000-4000-8000-000000000001',
              'a1000000-0000-4000-8000-000000000001',
@@ -341,7 +343,8 @@ jobs:
              '10000000-0000-4000-8000-000000000031',
              'Second Term','Student A','JSS 2 A',
              '{"learner_name":"Student A","school_name":"Institution A"}'::jsonb,
-             'withheld','10000000-0000-4000-8000-000000000011',now()),
+             'withheld','10000000-0000-4000-8000-000000000011',now(),
+             'Outstanding school account review','10000000-0000-4000-8000-000000000011',now(),'published'),
             ('a2000000-0000-4000-8000-000000000003',
              '10000000-0000-4000-8000-000000000002',
              'a1000000-0000-4000-8000-000000000002',
@@ -350,14 +353,8 @@ jobs:
              '10000000-0000-4000-8000-000000000032',
              'First Term','Student B','JSS 2 B',
              '{"learner_name":"Student B","school_name":"Institution B"}'::jsonb,
-             'published','10000000-0000-4000-8000-000000000012',now());
-
-          UPDATE institution_report_cards
-          SET status_before_withholding='published',
-              withheld_reason='Outstanding school account review',
-              withheld_by_user_id='10000000-0000-4000-8000-000000000011',
-              withheld_at=now()
-          WHERE id='a2000000-0000-4000-8000-000000000002';
+             'published','10000000-0000-4000-8000-000000000012',now(),
+             NULL,NULL,NULL,NULL);
 
           SET ROLE sage_app_login;
           BEGIN;
