@@ -313,7 +313,7 @@ jobs:
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6',
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7',
             '10000000-0000-4000-8000-000000000021',
-            now()+interval '2 days'
+            now()+interval '12 hours'
           );
 
           INSERT INTO student_profiles (
@@ -332,6 +332,17 @@ jobs:
             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7',
             'intro','[]'::jsonb,'in_progress'
           );
+
+          DO $body$
+          DECLARE first_count integer; second_count integer;
+          BEGIN
+            first_count := public.sage_create_due_soon_notifications();
+            second_count := public.sage_create_due_soon_notifications();
+            IF first_count <> 1 OR second_count <> 0 THEN
+              RAISE EXCEPTION 'FAIL: due-soon reminder creation must be idempotent (first %, second %)', first_count, second_count;
+            END IF;
+          END
+          $body$;
 
           INSERT INTO institution_assessments (
             id,institution_id,class_id,teaching_assignment_id,created_by_user_id,title,subject,
