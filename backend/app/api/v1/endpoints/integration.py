@@ -501,6 +501,60 @@ class GuardianCollectorRequestPayload(BaseModel):
     max_uses: int = Field(default=1, ge=1, le=20)
 
 
+class GuardianCollectorListPayload(BaseModel):
+    central_user_id: UUID
+    email: str = Field(min_length=3, max_length=254)
+
+
+class GuardianCollectorRevokePayload(GuardianCollectorListPayload):
+    authorization_id: UUID
+
+
+@router.post("/guardian-collectors")
+async def list_guardian_collectors(request: Request, db: Session = Depends(get_db)):
+    raw_body = await request.body()
+    _verify_knova_identity_request(request, raw_body, "knova.guardian.collectors.list")
+    data = parse(GuardianCollectorListPayload, raw_body)
+    email = data.email.strip().casefold()
+    await _verify_central_sage_user(data.central_user_id, email)
+    rows = db.execute(text("""
+        SELECT * FROM public.sage_list_guardian_collectors(:guardian)
+    """), {"guardian": data.central_user_id}).mappings().all()
+    return {"collectors": [{
+        "authorization_id": str(row["out_id"]),
+        "institution_id": str(row["out_institution_id"]),
+        "school_name": row["out_school_name"],
+        "child_name": row["out_child_name"],
+        "collector_name": row["out_collector_name"],
+        "collector_reads_user_id": row["out_collector_reads_id"],
+        "valid_from": row["out_valid_from"],
+        "valid_until": row["out_valid_until"],
+        "max_uses": row["out_max_uses"],
+        "uses": row["out_uses"],
+        "status": row["out_status"],
+        "created_at": row["out_created_at"],
+    } for row in rows]}
+
+
+@router.post("/guardian-collector-revoke")
+async def revoke_guardian_collector(request: Request, db: Session = Depends(get_db)):
+    raw_body = await request.body()
+    _verify_knova_identity_request(request, raw_body, "knova.guardian.collector.revoke")
+    data = parse(GuardianCollectorRevokePayload, raw_body)
+    email = data.email.strip().casefold()
+    await _verify_central_sage_user(data.central_user_id, email)
+    row = db.execute(text("""
+        SELECT * FROM public.sage_revoke_guardian_collector(:guardian,:authorization)
+    """), {"guardian": data.central_user_id,
+           "authorization": data.authorization_id}).mappings().first()
+    if row is None:
+        db.rollback()
+        raise HTTPException(404, "An active collector authorisation for this family was not found.")
+    db.commit()
+    return {"revoked": True, "authorization_id": str(row["out_id"])}
+
+
+
 @router.post("/guardian-collector-request")
 async def request_guardian_collector(request: Request, db: Session = Depends(get_db)):
     raw_body = await request.body()

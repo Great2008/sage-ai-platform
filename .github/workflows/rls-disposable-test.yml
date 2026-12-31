@@ -8,9 +8,11 @@ on:
       - "backend/app/models/**"
       - "backend/app/api/v1/endpoints/student_profile.py"
       - "backend/app/api/v1/endpoints/tutor.py"
+      - "backend/app/api/v1/endpoints/attendance_reports.py"
       - "backend/app/api/v1/endpoints/lessons.py"
       - "backend/alembic/versions/**"
       - "backend/tests/test_lesson_validation.py"
+      - "backend/tests/test_attendance_reports.py"
       - "backend/app/core/security.py"
       - "docs/RLS_INTEGRATION_TEST_PLAN.md"
       - "docs/PRODUCTION_RLS_SECURITY_REVIEW.md"
@@ -85,7 +87,7 @@ jobs:
             FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS roles(role_name)
             CROSS JOIN unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'institution_assessments', 'institution_assessment_attempts', 'alembic_version'
+              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'academic_timetables', 'timetable_slots', 'class_lesson_assignments', 'user_notifications', 'reads_parent_sms_verifications', 'reads_parent_sms_consents', 'reads_parent_sms_consent_events', 'reads_school_card_branding', 'institution_assessments', 'institution_assessment_attempts', 'alembic_version'
             ]) AS tables(table_name)
             WHERE has_table_privilege(role_name, format('public.%I', table_name), 'SELECT')
                OR has_table_privilege(role_name, format('public.%I', table_name), 'INSERT')
@@ -110,7 +112,7 @@ jobs:
             WHERE columns.table_schema = 'public'
               AND columns.table_name IN (
                 'institutions', 'users', 'student_profiles',
-                'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'institution_assessments', 'institution_assessment_attempts', 'alembic_version'
+                'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'academic_timetables', 'timetable_slots', 'class_lesson_assignments', 'user_notifications', 'reads_parent_sms_verifications', 'reads_parent_sms_consents', 'reads_parent_sms_consent_events', 'reads_school_card_branding', 'institution_assessments', 'institution_assessment_attempts', 'alembic_version'
               )
               AND has_column_privilege(
                 roles.role_name,
@@ -128,7 +130,7 @@ jobs:
             SELECT table_name
             FROM unnest(ARRAY[
               'institutions', 'users', 'student_profiles',
-              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'institution_assessments', 'institution_assessment_attempts',
+              'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'academic_timetables', 'timetable_slots', 'class_lesson_assignments', 'user_notifications', 'reads_parent_sms_verifications', 'reads_parent_sms_consents', 'reads_parent_sms_consent_events', 'reads_school_card_branding', 'institution_assessments', 'institution_assessment_attempts',
               'alembic_version'
             ]) AS tables(table_name)
             WHERE NOT (
@@ -170,7 +172,7 @@ jobs:
               FROM pg_class c
               JOIN pg_roles r ON r.oid = c.relowner
               WHERE c.relnamespace = 'public'::regnamespace
-                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'institution_assessments', 'institution_assessment_attempts')
+                AND c.relname IN ('institutions', 'users', 'student_profiles', 'learning_progress', 'tutor_conversations', 'tutor_messages', 'assessment_attempts', 'assessment_review_events', 'study_sessions', 'lessons', 'lesson_versions', 'lesson_review_events', 'lesson_progress', 'lesson_access_grants', 'academic_sessions', 'institution_classes', 'student_enrolments', 'teaching_assignments', 'student_enrolment_events', 'institution_admin_provisioning_events', 'academic_timetables', 'timetable_slots', 'class_lesson_assignments', 'user_notifications', 'reads_parent_sms_verifications', 'reads_parent_sms_consents', 'reads_parent_sms_consent_events', 'reads_school_card_branding', 'institution_assessments', 'institution_assessment_attempts')
                 AND r.rolname IN ('sage_app', 'sage_app_login')
             ) THEN
               RAISE EXCEPTION 'application roles must not own protected tables';
@@ -203,7 +205,8 @@ jobs:
             ('10000000-0000-4000-8000-000000000021', '20000000-0000-4000-8000-000000000021', 'Teacher A', 'teacher-a@example.invalid', 'teacher', '10000000-0000-4000-8000-000000000001', true),
             ('10000000-0000-4000-8000-000000000022', '20000000-0000-4000-8000-000000000022', 'Teacher B', 'teacher-b@example.invalid', 'teacher', '10000000-0000-4000-8000-000000000002', true),
             ('10000000-0000-4000-8000-000000000031', '20000000-0000-4000-8000-000000000031', 'Student A', 'student-a@example.invalid', 'student', '10000000-0000-4000-8000-000000000001', true),
-            ('10000000-0000-4000-8000-000000000032', '20000000-0000-4000-8000-000000000032', 'Student B', 'student-b@example.invalid', 'student', '10000000-0000-4000-8000-000000000002', true);
+            ('10000000-0000-4000-8000-000000000032', '20000000-0000-4000-8000-000000000032', 'Student B', 'student-b@example.invalid', 'student', '10000000-0000-4000-8000-000000000002', true),
+            ('10000000-0000-4000-8000-000000000041', '20000000-0000-4000-8000-000000000041', 'Parent A', 'parent-a@example.invalid', 'guardian', NULL, true);
 
           INSERT INTO academic_sessions (id, institution_id, name, starts_on, ends_on, is_current, is_active)
           VALUES
@@ -219,6 +222,26 @@ jobs:
           VALUES
             ('50000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000031', 'active'),
             ('50000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000032', 'active');
+
+          INSERT INTO reads_guardian_school_access (
+            guardian_auth_user_id,child_auth_user_id,institution_id,knova_link_ref,guardian_link_ref,status
+          ) VALUES
+            ('20000000-0000-4000-8000-000000000041','20000000-0000-4000-8000-000000000031',
+             '10000000-0000-4000-8000-000000000001','71000000-0000-4000-8000-000000000001',
+             '72000000-0000-4000-8000-000000000011','active'),
+            ('20000000-0000-4000-8000-000000000041','20000000-0000-4000-8000-000000000032',
+             '10000000-0000-4000-8000-000000000002','71000000-0000-4000-8000-000000000002',
+             '72000000-0000-4000-8000-000000000012','active');
+
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM reads_id_cards
+                WHERE auth_user_id='20000000-0000-4000-8000-000000000041'
+                  AND category='parent' AND institution_id IS NULL AND status='active') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: a guardian linked to multiple children/schools must receive exactly one family card';
+            END IF;
+          END
+          $body$;
 
           INSERT INTO teaching_assignments (id, institution_id, class_id, teacher_user_id, subject, is_active)
           VALUES
@@ -265,6 +288,82 @@ jobs:
             '{"sections":[{"key":"draft","type":"explanation","title":"Draft","body":"Unpublished content"}]}'::jsonb,
             'draft', 'platform', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'
           );
+
+          INSERT INTO users (id,auth_user_id,full_name,email,role,institution_id,is_active)
+          VALUES ('10000000-0000-4000-8000-000000000023',
+                  '20000000-0000-4000-8000-000000000023',
+                  'Teacher C','teacher-c@example.invalid','teacher',
+                  '10000000-0000-4000-8000-000000000001',true);
+
+          INSERT INTO teaching_assignments (id,institution_id,class_id,teacher_user_id,subject,is_active)
+          VALUES ('60000000-0000-4000-8000-000000000003',
+                  '10000000-0000-4000-8000-000000000001',
+                  '40000000-0000-4000-8000-000000000001',
+                  '10000000-0000-4000-8000-000000000023','Science',true);
+
+          INSERT INTO lessons (
+            id,owner_user_id,institution_id,curriculum,education_level,subject,topic,
+            title,slug,summary,learning_objectives,estimated_minutes,content_source,
+            access_type,publication_scope,is_active
+          ) VALUES (
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6',
+            '10000000-0000-4000-8000-000000000021',
+            '10000000-0000-4000-8000-000000000001',
+            'Test Curriculum','Secondary','Mathematics','Algebra',
+            'Class-assigned Mathematics lesson','class-assigned-maths',
+            'Lesson used to verify class assignment and progress visibility',
+            '["Practice algebra"]'::jsonb,25,'teacher','free','institution',true
+          );
+
+          INSERT INTO lesson_versions (
+            id,lesson_id,version_number,content,status,requested_publication_scope,
+            created_by_user_id,published_at
+          ) VALUES (
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6',1,
+            '{"sections":[{"key":"intro","type":"introduction","title":"Introduction","body":"Class lesson"}]}'::jsonb,
+            'published','institution','10000000-0000-4000-8000-000000000021',now()
+          );
+
+          INSERT INTO class_lesson_assignments (
+            id,institution_id,class_id,lesson_id,lesson_version_id,assigned_by_user_id,due_at
+          ) VALUES (
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8',
+            '10000000-0000-4000-8000-000000000001',
+            '40000000-0000-4000-8000-000000000001',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7',
+            '10000000-0000-4000-8000-000000000021',
+            now()+interval '12 hours'
+          );
+
+          INSERT INTO student_profiles (
+            id,user_id,education_level,academic_stage,country,curriculum,subjects,additional_information
+          ) VALUES (
+            '33333333-3333-4333-8333-333333333333',
+            '10000000-0000-4000-8000-000000000031',
+            'Secondary','Junior Secondary','Nigeria','Test Curriculum','[]'::jsonb,'{}'::jsonb
+          );
+
+          INSERT INTO lesson_progress (
+            id,student_id,lesson_version_id,current_section_key,completed_sections,status
+          ) VALUES (
+            'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+            '33333333-3333-4333-8333-333333333333',
+            'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7',
+            'intro','[]'::jsonb,'in_progress'
+          );
+
+          DO $body$
+          DECLARE first_count integer; second_count integer;
+          BEGIN
+            first_count := public.sage_create_due_soon_notifications();
+            second_count := public.sage_create_due_soon_notifications();
+            IF first_count <> 1 OR second_count <> 0 THEN
+              RAISE EXCEPTION 'FAIL: due-soon reminder creation must be idempotent (first %, second %)', first_count, second_count;
+            END IF;
+          END
+          $body$;
 
           INSERT INTO institution_assessments (
             id,institution_id,class_id,teaching_assignment_id,created_by_user_id,title,subject,
@@ -629,7 +728,7 @@ jobs:
             END IF;
             IF (SELECT count(*) FROM institution_classes) <> 1
                OR (SELECT count(*) FROM student_enrolments) <> 1
-               OR (SELECT count(*) FROM teaching_assignments) <> 1 THEN
+               OR (SELECT count(*) FROM teaching_assignments) <> 2 THEN
               RAISE EXCEPTION 'FAIL: institution admin academic records are not scoped';
             END IF;
           END
@@ -654,6 +753,50 @@ jobs:
           END
           $body$;
 
+          -- Teacher A sees assigned Mathematics progress and can create a private learner notice.
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM class_lesson_assignments
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8') <> 1
+               OR (SELECT count(*) FROM lessons
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6') <> 1
+               OR (SELECT count(*) FROM lesson_versions
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: assigned teacher cannot read the published class lesson';
+            END IF;
+            IF (SELECT count(*) FROM lesson_progress
+                WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: assigned teacher cannot read learner progress for the assigned lesson';
+            END IF;
+          END
+          $body$;
+          INSERT INTO user_notifications (
+            id,user_id,notification_type,title,message,action_url,source_key
+          ) VALUES (
+            'cccccccc-1111-4111-8111-111111111111',
+            '10000000-0000-4000-8000-000000000031',
+            'lesson_assigned','New lesson assigned','A class lesson is ready.',
+            '/learning/lessons/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6',
+            'class-lesson:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8:assigned:rls-test'
+          );
+
+          -- A teacher assigned to Science in the same class cannot see Mathematics progress.
+          SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000023', true);
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM class_lesson_assignments
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8') <> 0
+               OR (SELECT count(*) FROM lessons
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6') <> 0
+               OR (SELECT count(*) FROM lesson_versions
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7') <> 0
+               OR (SELECT count(*) FROM lesson_progress
+                WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: teacher can see progress for a subject they do not teach';
+            END IF;
+          END
+          $body$;
+
           -- Student A sees only their own class and enrolment.
           SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000031', true);
           INSERT INTO institution_assessment_attempts (
@@ -667,6 +810,22 @@ jobs:
             '10000000-0000-4000-8000-000000000031',1,
             '{"q1":0,"q2":1,"q3":0}'::jsonb,100,3,3
           );
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM class_lesson_assignments
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8') <> 1
+               OR (SELECT count(*) FROM lessons
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6') <> 1
+               OR (SELECT count(*) FROM lesson_versions
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7') <> 1
+               OR (SELECT count(*) FROM lesson_progress
+                WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1') <> 1
+               OR (SELECT count(*) FROM user_notifications
+                WHERE id='cccccccc-1111-4111-8111-111111111111') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: Student A cannot read own class assignment, progress or notification';
+            END IF;
+          END
+          $body$;
           DO $body$
           BEGIN
             IF (SELECT count(*) FROM institution_assessments
@@ -685,6 +844,22 @@ jobs:
           $body$;
 
           SELECT set_config('sage.auth_user_id', '20000000-0000-4000-8000-000000000032', true);
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM class_lesson_assignments
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8') <> 0
+               OR (SELECT count(*) FROM lessons
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6') <> 0
+               OR (SELECT count(*) FROM lesson_versions
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7') <> 0
+               OR (SELECT count(*) FROM lesson_progress
+                WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1') <> 0
+               OR (SELECT count(*) FROM user_notifications
+                WHERE id='cccccccc-1111-4111-8111-111111111111') <> 0 THEN
+              RAISE EXCEPTION 'FAIL: Student B can see another learner class assignment, progress or notification';
+            END IF;
+          END
+          $body$;
           DO $body$
           BEGIN
             IF (SELECT count(*) FROM institution_assessments
@@ -767,6 +942,39 @@ jobs:
             END IF;
           END
           $body$;
+          -- Legacy class-code links remain visible and revocable after the roster migration.
+          RESET ROLE;
+          INSERT INTO public.knova_student_links (
+            link_ref, institution_id, class_id, display_name, status, terms_version
+          ) VALUES (
+            '90000000-0000-4000-8000-000000000009',
+            '10000000-0000-4000-8000-000000000001',
+            '40000000-0000-4000-8000-000000000001',
+            'Legacy pending guardian link', 'pending_guardian', 'legacy-test'
+          );
+          DO $body$
+          DECLARE v_institution text; v_class text; v_status text;
+          BEGIN
+            SELECT out_institution, out_class, out_status
+              INTO v_institution, v_class, v_status
+            FROM public.sage_v2_integration_link_status(
+              '90000000-0000-4000-8000-000000000009'
+            );
+            IF v_institution IS NULL OR v_status <> 'pending_guardian' OR v_class IS NOT NULL THEN
+              RAISE EXCEPTION 'FAIL: legacy KNOVA link status was not preserved';
+            END IF;
+            IF NOT public.sage_v2_integration_revoke_link(
+              '90000000-0000-4000-8000-000000000009'
+            ) THEN
+              RAISE EXCEPTION 'FAIL: legacy KNOVA link could not be revoked';
+            END IF;
+            IF (SELECT status FROM public.knova_student_links
+                WHERE link_ref='90000000-0000-4000-8000-000000000009') <> 'revoked' THEN
+              RAISE EXCEPTION 'FAIL: legacy KNOVA link revoke was not persisted';
+            END IF;
+          END
+          $body$;
+
           ROLLBACK;
           RESET ROLE;
           SQL
