@@ -15,7 +15,7 @@ type Configuration = {
   subject_weights: Record<string, number>; custom_fields: string[];
 };
 type Template = { id: string; name: string; configuration: Configuration; is_default: boolean };
-type ReportCard = { id: string; student_name: string; class_name: string; status: string; published_at: string | null; withheld_reason?: string | null; snapshot?: { attendance?: string | null; class_position?: string | null; teacher_comment?: string | null; principal_comment?: string | null; next_term_begins?: string | null; behaviour?: Record<string,string>; skills?: Record<string,string>; custom_fields?: Record<string,string> } };
+type ReportCard = { id: string; student_name: string; class_name: string; status: string; published_at: string | null; withheld_reason?: string | null; withholding_history?: {action:string;reason:string;created_at:string;actor_user_id:string}[]; snapshot?: { attendance?: string | null; class_position?: string | null; teacher_comment?: string | null; principal_comment?: string | null; next_term_begins?: string | null; behaviour?: Record<string,string>; skills?: Record<string,string>; custom_fields?: Record<string,string> } };
 
 const defaults: Configuration = {
   school_name: "", school_address: "", logo_url: "", primary_colour: "#4b267d",
@@ -165,11 +165,15 @@ export default function SchoolReportCardsPage() {
     const values = draftEdits[item.id] ?? {};
     setBusy(true); setError(""); setNotice("");
     try {
-      const payload = { ...values,
+      const payload: Record<string, unknown> = { ...values,
         behaviour: JSON.parse(values.behaviour || "{}"),
         skills: JSON.parse(values.skills || "{}"),
         custom_fields: JSON.parse(values.custom_fields || "{}"),
       };
+      if (role === "teacher") {
+        delete payload.principal_comment;
+        delete payload.next_term_begins;
+      }
       await sageApiFetch("/api/v1/institution-report-cards/" + item.id + "/draft", {
         method: "PUT", body: JSON.stringify(payload),
       });
@@ -277,6 +281,10 @@ export default function SchoolReportCardsPage() {
               <span style={{color:item.status==="published"?"#176b40":item.status==="withheld"?"#a23b3b":"#805d9e",fontWeight:700,fontSize:12}}>{item.status.toUpperCase()}</span>
             </div>
             {item.status==="withheld"&&<p style={{background:"#fff5f2",padding:10,borderRadius:8,color:"#8a3325",fontSize:13}}>Withheld reason: {item.withheld_reason}</p>}
+            {role==="institution_admin"&&(item.withholding_history?.length??0)>0&&<details style={{marginTop:8,color:"#62566d",fontSize:12}}>
+              <summary>Withholding history ({item.withholding_history?.length})</summary>
+              {item.withholding_history?.map((event,index)=><p key={index}>{event.action.toUpperCase()} · {new Date(event.created_at).toLocaleString()} · {event.reason}</p>)}
+            </details>}
             {item.status==="draft"&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:10,marginTop:12}}>
               {([["attendance","Attendance summary"],["class_position","Class position"],["teacher_comment","Class teacher comment"],["principal_comment","Principal comment"],["next_term_begins","Next term begins"]] as [string,string][]).map(([key,label])=><label key={key} style={field}>{label}
                 {key.includes("comment")?<textarea rows={3} value={draftEdits[item.id]?.[key]??""} onChange={e=>setDraftEdits(current=>({...current,[item.id]:{...current[item.id],[key]:e.target.value}}))} style={input}/>:<input value={draftEdits[item.id]?.[key]??""} onChange={e=>setDraftEdits(current=>({...current,[item.id]:{...current[item.id],[key]:e.target.value}}))} style={input}/>}
