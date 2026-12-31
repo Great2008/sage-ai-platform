@@ -1,5 +1,5 @@
 import {
-  Building2, BookOpen, ClipboardCheck, CreditCard, FilePenLine, LayoutDashboard, School, Settings, ShieldCheck, Users, ClipboardList, Bell, BarChart3,
+  Building2, BookOpen, CalendarDays, ClipboardCheck, CreditCard, FilePenLine, LayoutDashboard, School, Settings, ShieldCheck, Users, ClipboardList, Bell, BarChart3,
   type LucideIcon,
 } from "lucide-react";
 
@@ -13,6 +13,7 @@ const ID_CARDS: NavItem = { href: "/admin/id-cards", label: "ID Cards & Access",
 const ATTENDANCE: NavItem = { href: "/admin/attendance", label: "Attendance", hint: "Record student arrival and departure", Icon: ClipboardList };
 const STUDENTS: NavItem = { href: "/admin/students", label: "Students", hint: "List, requests and school code", Icon: Users };
 const CLASSES: NavItem = { href: "/admin/academic", label: "Classes", hint: "Sessions, classes and teachers", Icon: School };
+const TIMETABLE: NavItem = { href: "/admin/timetable", label: "Timetable", hint: "Build and view class schedules", Icon: CalendarDays };
 const REPORTS: NavItem = { href: "/admin/reports", label: "Learning reports", hint: "Class participation and progress summaries", Icon: BarChart3 };
 const CLASS_LESSONS: NavItem = { href: "/admin/class-lessons", label: "Class lessons", hint: "Assign lessons and review class activity", Icon: BookOpen };
 const STUDIO: NavItem = { href: "/teacher/content", label: "Content Studio", hint: "Write and submit lessons", Icon: FilePenLine };
@@ -27,10 +28,10 @@ const SETTINGS: NavItem = { href: "/settings", label: "Settings", hint: "Your ac
 
 export function navFor(role: string | null): NavItem[] {
   switch (role) {
-    case "institution_admin": return [HOME, MY_ID, NOTIFICATIONS, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, CLASS_LESSONS, REPORTS, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
-    case "teacher": return [HOME, MY_ID, NOTIFICATIONS, ATTENDANCE, PICKUP, STUDIO, CLASS_LESSONS, REPORTS, SETTINGS];
+    case "institution_admin": return [HOME, MY_ID, NOTIFICATIONS, STUDENTS, ID_CARDS, ATTENDANCE, PICKUP, CLASSES, TIMETABLE, CLASS_LESSONS, REPORTS, STUDIO, LESSON_REVIEW, INSTITUTION, SETTINGS];
+    case "teacher": return [HOME, MY_ID, NOTIFICATIONS, ATTENDANCE, PICKUP, TIMETABLE, STUDIO, CLASS_LESSONS, REPORTS, SETTINGS];
     case "sage_superadmin": return [HOME, MY_ID, NOTIFICATIONS, INSTITUTIONS, LESSON_REVIEW, ACADEMIC_REVIEW, SETTINGS];
-    case "student": return [HOME, MY_ID, NOTIFICATIONS, LEARNING, SETTINGS];
+    case "student": return [HOME, MY_ID, NOTIFICATIONS, LEARNING, TIMETABLE, SETTINGS];
     case "guardian":
     case "parent": return [HOME, MY_ID, NOTIFICATIONS, PARENT_SMS, PARENT_COLLECTORS, SETTINGS];
     default: return [HOME, MY_ID, NOTIFICATIONS, SETTINGS];
