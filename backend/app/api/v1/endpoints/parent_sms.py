@@ -76,7 +76,7 @@ def guardian_actor(db: Session) -> User:
 
 
 def require_active_family(db: Session, guardian_id: UUID, school_id: UUID) -> list[UUID]:
-    children = db.execute(text("SELECT child_auth_user_id FROM public.sage_parent_sms_children(:school)"),
+    children = db.execute(text("SELECT out_child_auth_user_id AS child_auth_user_id FROM public.sage_parent_sms_children(:school)"),
                           {"school": school_id}).scalars().all()
     if not children:
         raise HTTPException(404, "No active children are linked to this parent at the selected school.")
@@ -106,7 +106,7 @@ def get_parent_sms_schools(db: Session = Depends(get_authenticated_db)):
 def get_parent_collector_options(institution_id: UUID, db: Session = Depends(get_authenticated_db)):
     actor = guardian_actor(db)
     children = require_active_family(db, actor.auth_user_id, institution_id)
-    rows = db.execute(text("SELECT child_auth_user_id,child_name FROM public.sage_parent_sms_children(:school)"),
+    rows = db.execute(text("SELECT out_child_auth_user_id AS child_auth_user_id,out_child_name AS child_name FROM public.sage_parent_sms_children(:school)"),
                       {"school": institution_id}).mappings().all()
     return {"children": [{"auth_user_id": str(row["child_auth_user_id"]), "full_name": row["child_name"]}
                          for row in rows]}
@@ -178,18 +178,18 @@ def revoke_parent_collector(authorization_id: UUID, body: ParentCollectorRevokeR
 @router.get("/parent/sms-preferences")
 def get_parent_sms_preferences(institution_id: UUID, db: Session = Depends(get_authenticated_db)):
     actor = guardian_actor(db)
-    children = db.execute(text("SELECT child_auth_user_id,child_name FROM public.sage_parent_sms_children(:school)"),
+    children = db.execute(text("SELECT out_child_auth_user_id AS child_auth_user_id,out_child_name AS child_name FROM public.sage_parent_sms_children(:school)"),
                           {"school": institution_id}).mappings().all()
     if not children:
         raise HTTPException(404, "No active children are linked to this school.")
     rows = db.execute(text("""
-      SELECT c.child_auth_user_id,ch.child_name AS full_name,c.phone_number,c.event_type,
+      SELECT c.child_auth_user_id,ch.out_child_name AS full_name,c.phone_number,c.event_type,
              c.consented_at,c.withdrawn_at,
              (c.withdrawn_at IS NULL) AS enabled
       FROM public.reads_parent_sms_consents c
-      JOIN public.sage_parent_sms_children(:school) ch ON ch.child_auth_user_id=c.child_auth_user_id
+      JOIN public.sage_parent_sms_children(:school) ch ON ch.out_child_auth_user_id=c.child_auth_user_id
       WHERE c.guardian_auth_user_id=:guardian AND c.institution_id=:school
-      ORDER BY ch.child_name,c.event_type
+      ORDER BY ch.out_child_name,c.event_type
     """), {"guardian": actor.auth_user_id, "school": institution_id}).mappings().all()
     return {"children": [{"auth_user_id": str(child["child_auth_user_id"]), "full_name": child["child_name"]} for child in children],
             "preferences": [dict(row) for row in rows]}
