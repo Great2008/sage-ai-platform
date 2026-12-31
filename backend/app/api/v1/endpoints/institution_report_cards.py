@@ -131,20 +131,21 @@ def save_report_card_template(body: SaveReportCardTemplate,
                               db: Session = Depends(get_authenticated_db)):
     actor = _actor(db, ("institution_admin",))
     config = body.configuration.model_dump(mode="json")
+    db.execute(text("""
+      UPDATE public.institution_report_card_templates
+      SET is_default=false,updated_at=now()
+      WHERE institution_id=:school AND is_default=true
+    """), {"school": actor.institution_id})
     row = db.execute(text("""
       INSERT INTO public.institution_report_card_templates
         (institution_id,name,configuration,is_default,created_by_user_id)
       VALUES (:school,:name,CAST(:configuration AS jsonb),true,:actor)
       ON CONFLICT (institution_id,name) DO UPDATE SET
-        configuration=EXCLUDED.configuration,is_default=true,updated_at=now()
+        configuration=EXCLUDED.configuration,is_default=true,
+        created_by_user_id=EXCLUDED.created_by_user_id,updated_at=now()
       RETURNING id,name,configuration,is_default,updated_at
     """), {"school": actor.institution_id, "name": body.name,
             "configuration": json.dumps(config), "actor": actor.id}).mappings().one()
-    db.execute(text("""
-      UPDATE public.institution_report_card_templates
-      SET is_default=false,updated_at=now()
-      WHERE institution_id=:school AND id<>:id AND is_default=true
-    """), {"school": actor.institution_id, "id": row["id"]})
     db.commit()
     return {"template": _template(row)}
 
