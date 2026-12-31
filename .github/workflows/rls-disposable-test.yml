@@ -161,6 +161,12 @@ jobs:
                OR has_function_privilege('anon', 'public.sage_guardian_published_report_cards()', 'EXECUTE') THEN
               RAISE EXCEPTION 'guardian report-card function grants are not restricted to sage_app';
             END IF;
+            IF NOT has_function_privilege('sage_app_login', 'public.sage_guardian_published_term_results()', 'EXECUTE')
+               OR has_function_privilege('anon', 'public.sage_guardian_published_term_results()', 'EXECUTE')
+               OR has_function_privilege('authenticated', 'public.sage_guardian_published_term_results()', 'EXECUTE')
+               OR has_function_privilege('service_role', 'public.sage_guardian_published_term_results()', 'EXECUTE') THEN
+              RAISE EXCEPTION 'guardian official-term-results function grants are not restricted to sage_app';
+            END IF;
             IF (SELECT rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole
                        OR rolreplication OR rolbypassrls
                 FROM pg_roles WHERE rolname = 'sage_app') THEN
