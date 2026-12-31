@@ -2,7 +2,8 @@ import unittest
 from pydantic import ValidationError
 
 from app.api.v1.endpoints.institution_report_cards import (
-    GradeBand, GenerateReportCards, ReportCardConfiguration, SaveReportCardTemplate, _grade_for,
+    GradeBand, GenerateReportCards, ReportCardConfiguration, SaveReportCardTemplate,
+    ReportCardDraftUpdate, WithholdReportCard, _grade_for,
 )
 
 
@@ -59,6 +60,34 @@ class ReportCardConfigurationTests(unittest.TestCase):
                 term="First Term", term_starts_on="2026-09-01",
                 term_ends_on="2026-08-31",
             )
+
+
+    def test_withholding_requires_a_meaningful_reason(self):
+        with self.assertRaises(ValidationError):
+            WithholdReportCard(reason="No")
+        request = WithholdReportCard(reason="Outstanding school fees")
+        self.assertEqual(request.reason, "Outstanding school fees")
+
+    def test_withholding_reason_is_trimmed_and_bounded(self):
+        request = WithholdReportCard(reason="  Pending identity verification  ")
+        self.assertEqual(request.reason, "Pending identity verification")
+        with self.assertRaises(ValidationError):
+            WithholdReportCard(reason="x" * 501)
+
+    def test_staff_draft_update_rejects_unrecognised_fields(self):
+        with self.assertRaises(ValidationError):
+            ReportCardDraftUpdate(unapproved_field="override")
+
+    def test_staff_draft_update_supports_qualitative_sections(self):
+        update = ReportCardDraftUpdate(
+            attendance="Present 48 of 50 school days",
+            teacher_comment="Consistent effort this term.",
+            behaviour={"punctuality": "Good"},
+            skills={"teamwork": "Developing"},
+            custom_fields={"Leadership": "Class prefect"},
+        )
+        self.assertEqual(update.behaviour["punctuality"], "Good")
+        self.assertEqual(update.custom_fields["Leadership"], "Class prefect")
 
     def test_grade_bands_are_sorted_highest_first(self):
         config = ReportCardConfiguration(grading_scale=[
