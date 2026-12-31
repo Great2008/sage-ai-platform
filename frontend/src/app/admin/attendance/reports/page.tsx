@@ -70,7 +70,7 @@ export default function AttendanceReportsPage() {
       ...report.students.map(s => [s.full_name, s.email, s.arrival_count, s.departure_count, s.last_event_type ?? "No event", s.last_event_at ?? ""]),
     ];
     const csv = rows.map(row => row.map(csvCell).join(",")).join("\r\n");
-    const blob = new Blob(["\\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url; link.download = "sage-attendance-register-" + report.start_date + "-to-" + report.end_date + ".csv";
