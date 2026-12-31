@@ -9,7 +9,7 @@ const HOME: NavItem = { href: "/", label: "Home", hint: "Your overview", Icon: L
 const MY_ID: NavItem = { href: "/identity", label: "My READS ID", hint: "View your identity and manage your PIN", Icon: CreditCard };
 const PICKUP: NavItem = { href: "/pickup", label: "Child Pickup", hint: "Verify parents and authorised collectors", Icon: ShieldCheck };
 const ID_CARDS: NavItem = { href: "/admin/id-cards", label: "ID Cards & Access", hint: "Issue cards and manage school services", Icon: CreditCard };
-const ATTENDANCE: NavItem = { href: "/admin/attendance", label: "Attendance", hint: "Record student arrival and departure", Icon: ClipboardList };\nconst ATTENDANCE_REPORTS: NavItem = { href: "/admin/attendance/reports", label: "Attendance reports", hint: "Review registers and export records", Icon: ChartNoAxesCombined };
+const ATTENDANCE: NavItem = { href: "/admin/attendance", label: "Attendance", hint: "Record student arrival and departure", Icon: ClipboardList };\nconst ATTENDANCE_REPORTS: NavItem = { href: "/admin/attendance/reports", label: "Attendance reports", hint: "Review registers and export records", Icon: BarChart3 };
 const STUDENTS: NavItem = { href: "/admin/students", label: "Students", hint: "List, requests and school code", Icon: Users };
 const CLASSES: NavItem = { href: "/admin/academic", label: "Classes", hint: "Sessions, classes and teachers", Icon: School };
 const STUDIO: NavItem = { href: "/teacher/content", label: "Content Studio", hint: "Write and submit lessons", Icon: FilePenLine };
