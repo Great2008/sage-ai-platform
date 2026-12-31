@@ -97,7 +97,7 @@ export default function AttendanceReportsPage() {
       </section>
       {report && <>
         <section style={cards}>
-          <Metric label="Active students" value={report.summary.total_students}/>
+          <Metric label="Active linked students" value={report.summary.total_students}/>
           <Metric label="With attendance events" value={report.summary.students_with_events}/>
           <Metric label="No events in range" value={report.summary.students_without_events}/>
           <Metric label="Arrival events" value={report.summary.arrival_events}/>
