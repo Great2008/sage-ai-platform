@@ -11,3 +11,16 @@ Authorised teachers can complete draft report details for classes to which they 
 Institution administrators can withhold an individual draft or published result. A reason of at least 10 characters is mandatory. Withheld records are hidden from the learner's published-report endpoint. The record stores the current withholding state and the database records each withholding and release action, reason, actor and timestamp in a tenant-scoped audit history. Only an institution administrator can withhold or release a result. Releasing restores the record's previous state: a previously published result becomes visible again, while a previously draft result remains hidden.
 
 Parent/guardian report-card access remains a follow-up milestone. Class assessment scores remain separate from verified learner mastery.
+
+
+## Parent and guardian access
+
+Authenticated guardian accounts can retrieve published report cards for their actively linked children through `GET /api/v1/institution-report-cards/family`.
+
+- Access is based on the verified `reads_guardian_school_access` relationship and the matching active KNOVA school link.
+- The database function returns published snapshots only. Draft and withheld reports are never returned, and internal withholding reasons or audit history remain staff-only.
+- A revoked guardian relationship or revoked school link immediately removes report-card access; the guardian cannot select an arbitrary child or report-card identifier.
+- The guardian account must remain active and have the `guardian` role in the central SAGE identity record.
+- The family page is available from the guardian navigation and supports browser print / Save as PDF.
+
+The guardian query is a narrowly scoped, non-public database function. Execute permission is restricted to the SAGE application role; the underlying report-card table remains unavailable for direct guardian reads.
