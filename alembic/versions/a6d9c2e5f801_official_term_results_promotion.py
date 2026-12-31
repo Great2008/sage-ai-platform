@@ -103,7 +103,43 @@ def upgrade() -> None:
             WHERE ta.teacher_user_id=entered_by_user_id AND ta.class_id=institution_term_results.class_id
               AND ta.institution_id=institution_term_results.institution_id
               AND ta.is_active=true AND lower(ta.subject)=lower(institution_term_results.subject))
+          AND EXISTS (SELECT 1 FROM public.school_students ss
+            WHERE ss.id=institution_term_results.school_student_id
+              AND ss.institution_id=institution_term_results.institution_id
+              AND ss.class_id=institution_term_results.class_id AND ss.status='active')
         );
+
+      CREATE POLICY sage_term_results_teacher_update ON public.institution_term_results
+        FOR UPDATE TO sage_app
+        USING (status='draft' AND EXISTS (SELECT 1 FROM public.teaching_assignments ta
+          JOIN public.users u ON u.id=ta.teacher_user_id
+          WHERE u.auth_user_id::text=current_setting('sage.auth_user_id',true)
+            AND u.is_active=true AND u.role='teacher'
+            AND ta.teacher_user_id=entered_by_user_id
+            AND ta.institution_id=institution_term_results.institution_id
+            AND ta.class_id=institution_term_results.class_id AND ta.is_active=true
+            AND lower(ta.subject)=lower(institution_term_results.subject)))
+        WITH CHECK (status='draft' AND EXISTS (SELECT 1 FROM public.teaching_assignments ta
+          JOIN public.users u ON u.id=ta.teacher_user_id
+          WHERE u.auth_user_id::text=current_setting('sage.auth_user_id',true)
+            AND u.is_active=true AND u.role='teacher'
+            AND ta.teacher_user_id=entered_by_user_id
+            AND ta.institution_id=institution_term_results.institution_id
+            AND ta.class_id=institution_term_results.class_id AND ta.is_active=true
+            AND lower(ta.subject)=lower(institution_term_results.subject)));
+
+      CREATE FUNCTION public.sage_prevent_published_term_result_mutation()
+      RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $sage$
+      BEGIN
+        IF OLD.status='published' THEN
+          RAISE EXCEPTION 'published_term_result_is_immutable' USING ERRCODE='55000';
+        END IF;
+        RETURN NEW;
+      END
+      $sage$;
+      CREATE TRIGGER institution_term_results_immutable
+        BEFORE UPDATE OR DELETE ON public.institution_term_results
+        FOR EACH ROW EXECUTE FUNCTION public.sage_prevent_published_term_result_mutation();
 
       CREATE POLICY sage_promotion_history_admin ON public.school_student_class_history
         FOR ALL TO sage_app
