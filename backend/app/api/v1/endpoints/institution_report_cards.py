@@ -116,6 +116,33 @@ class GenerateReportCards(BaseModel):
         return value
 
 
+
+
+class ReportCardDraftUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    attendance: str | None = Field(default=None, max_length=1000)
+    class_position: str | None = Field(default=None, max_length=80)
+    teacher_comment: str | None = Field(default=None, max_length=2000)
+    principal_comment: str | None = Field(default=None, max_length=2000)
+    behaviour: dict[str, str] | None = None
+    skills: dict[str, str] | None = None
+    custom_fields: dict[str, str] | None = None
+    next_term_begins: str | None = Field(default=None, max_length=80)
+
+
+class WithholdReportCard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=10, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 10:
+            raise ValueError("Give a clear reason of at least 10 characters.")
+        return value
+
+
 def _actor(db: Session, roles: tuple[str, ...]) -> User:
     try:
         auth_id = UUID(str(db.info["sage_claims"]["sub"]))
@@ -304,7 +331,8 @@ def list_class_report_cards(class_id: UUID, academic_session_id: UUID, term: str
     actor = _actor(db, ("institution_admin", "teacher"))
     rows = db.execute(text("""
       SELECT rc.id,rc.student_user_id,rc.student_name,rc.class_name,rc.term,
-             rc.status,rc.generated_at,rc.published_at
+             rc.status,rc.generated_at,rc.published_at,rc.snapshot,
+             rc.withheld_reason,rc.withheld_at
       FROM public.institution_report_cards rc
       WHERE rc.institution_id=:school AND rc.class_id=:class_id
         AND rc.academic_session_id=:session_id AND rc.term=:term
@@ -317,6 +345,8 @@ def list_class_report_cards(class_id: UUID, academic_session_id: UUID, term: str
         "term": row["term"], "status": row["status"],
         "generated_at": row["generated_at"].isoformat(),
         "published_at": row["published_at"].isoformat() if row["published_at"] else None,
+        "snapshot": row["snapshot"], "withheld_reason": row["withheld_reason"],
+        "withheld_at": row["withheld_at"].isoformat() if row["withheld_at"] else None,
     } for row in rows]}
 
 
@@ -333,6 +363,78 @@ def publish_class_report_cards(class_id: UUID, academic_session_id: UUID, term: 
             "session_id": academic_session_id, "term": term.strip()})
     db.commit()
     return {"published_count": result.rowcount}
+
+
+@router.put("/{report_card_id}/draft")
+def update_report_card_draft(report_card_id: UUID, body: ReportCardDraftUpdate,
+                             db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("institution_admin", "teacher"))
+    row = db.execute(text("""
+      SELECT snapshot FROM public.institution_report_cards
+      WHERE id=:id AND institution_id=:school AND status='draft'
+    """), {"id": report_card_id, "school": actor.institution_id}).mappings().first()
+    if row is None:
+        raise HTTPException(404, "Draft report card not found or no longer editable.")
+    changes = body.model_dump(exclude_unset=True)
+    if actor.role == "teacher" and any(
+        key in changes for key in ("principal_comment", "next_term_begins")
+    ):
+        raise HTTPException(403, "Only an institution administrator can enter principal comments or next-term dates.")
+    snapshot = dict(row["snapshot"])
+    if "custom_fields" in changes:
+        allowed = set(snapshot.get("custom_fields", {}))
+        if not set(changes["custom_fields"] or {}).issubset(allowed):
+            raise HTTPException(422, "Only fields configured in the school's template can be updated.")
+    for key, value in changes.items():
+        snapshot[key] = value
+    db.execute(text("""
+      UPDATE public.institution_report_cards
+      SET snapshot=CAST(:snapshot AS jsonb),updated_at=now()
+      WHERE id=:id AND institution_id=:school AND status='draft'
+    """), {"snapshot": json.dumps(snapshot), "id": report_card_id,
+            "school": actor.institution_id})
+    db.commit()
+    return {"id": str(report_card_id), "status": "draft", "snapshot": snapshot}
+
+
+@router.post("/{report_card_id}/withhold")
+def withhold_report_card(report_card_id: UUID, body: WithholdReportCard,
+                         db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("institution_admin",))
+    row = db.execute(text("""
+      UPDATE public.institution_report_cards
+      SET status='withheld',status_before_withholding=status,
+          withheld_reason=:reason,withheld_by_user_id=:actor,
+          withheld_at=now(),updated_at=now()
+      WHERE id=:id AND institution_id=:school AND status IN ('draft','published')
+      RETURNING id,status,status_before_withholding,withheld_reason,withheld_at
+    """), {"id": report_card_id, "school": actor.institution_id,
+            "actor": actor.id, "reason": body.reason}).mappings().first()
+    if row is None:
+        raise HTTPException(409, "Report card was not found or is already withheld.")
+    db.commit()
+    return {"id": str(row["id"]), "status": row["status"],
+            "previous_status": row["status_before_withholding"],
+            "withheld_reason": row["withheld_reason"],
+            "withheld_at": row["withheld_at"].isoformat()}
+
+
+@router.post("/{report_card_id}/release")
+def release_withheld_report_card(report_card_id: UUID,
+                                 db: Session = Depends(get_authenticated_db)):
+    actor = _actor(db, ("institution_admin",))
+    row = db.execute(text("""
+      UPDATE public.institution_report_cards
+      SET status=status_before_withholding,status_before_withholding=NULL,
+          withheld_reason=NULL,withheld_by_user_id=NULL,withheld_at=NULL,
+          updated_at=now()
+      WHERE id=:id AND institution_id=:school AND status='withheld'
+      RETURNING id,status
+    """), {"id": report_card_id, "school": actor.institution_id}).mappings().first()
+    if row is None:
+        raise HTTPException(409, "Withheld report card was not found.")
+    db.commit()
+    return {"id": str(row["id"]), "status": row["status"]}
 
 
 @router.get("/mine")
