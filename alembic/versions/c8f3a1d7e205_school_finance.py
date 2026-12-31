@@ -14,6 +14,9 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("""
+      ALTER TABLE public.school_students
+        ADD CONSTRAINT school_students_id_institution_key UNIQUE (id,institution_id);
+
       CREATE TABLE public.institution_fee_schedules (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
@@ -62,7 +65,9 @@ def upgrade() -> None:
         UNIQUE (institution_id,fee_schedule_id,school_student_id),
         UNIQUE (institution_id,invoice_number),
         FOREIGN KEY (fee_schedule_id,institution_id)
-          REFERENCES public.institution_fee_schedules(id,institution_id) ON DELETE RESTRICT
+          REFERENCES public.institution_fee_schedules(id,institution_id) ON DELETE RESTRICT,
+        FOREIGN KEY (school_student_id,institution_id)
+          REFERENCES public.school_students(id,institution_id) ON DELETE RESTRICT
       );
       CREATE TABLE public.institution_fee_payments (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
