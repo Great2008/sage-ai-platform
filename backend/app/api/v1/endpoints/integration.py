@@ -550,13 +550,6 @@ async def revoke_guardian_collector(request: Request, db: Session = Depends(get_
     if row is None:
         db.rollback()
         raise HTTPException(404, "An active collector authorisation for this family was not found.")
-    db.execute(text("""
-        INSERT INTO public.reads_id_card_events
-          (institution_id,actor_auth_user_id,event_type,outcome,details)
-        VALUES(:school,:actor,'permission_changed','success',
-          jsonb_build_object('action','guardian_revoked_collector','authorization_id',:id))
-    """), {"school": row["out_institution_id"], "actor": data.central_user_id,
-           "id": str(data.authorization_id)})
     db.commit()
     return {"revoked": True, "authorization_id": str(row["out_id"])}
 
