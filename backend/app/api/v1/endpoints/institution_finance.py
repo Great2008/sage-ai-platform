@@ -219,17 +219,18 @@ def list_invoices(
 def record_payment(body: RecordPaymentInput, db: Session = Depends(get_authenticated_db)):
     actor = _admin(db)
     invoice = db.execute(text("""
-      SELECT i.id,i.total_amount,i.status,
-        coalesce(sum(p.amount),0) AS paid
-      FROM public.institution_student_invoices i
-      LEFT JOIN public.institution_fee_payments p
-        ON p.invoice_id=i.id AND p.institution_id=i.institution_id
-      WHERE i.id=:invoice AND i.institution_id=:school
-      GROUP BY i.id FOR UPDATE OF i
+      SELECT id,total_amount,status
+      FROM public.institution_student_invoices
+      WHERE id=:invoice AND institution_id=:school
+      FOR UPDATE
     """), {"invoice": body.invoice_id, "school": actor.institution_id}).mappings().first()
     if invoice is None or invoice["status"] == "void":
         raise HTTPException(404, "Active invoice not found.")
-    balance = Decimal(invoice["total_amount"])-Decimal(invoice["paid"])
+    paid = db.execute(text("""
+      SELECT coalesce(sum(amount),0) FROM public.institution_fee_payments
+      WHERE invoice_id=:invoice AND institution_id=:school
+    """), {"invoice": body.invoice_id, "school": actor.institution_id}).scalar()
+    balance = Decimal(invoice["total_amount"])-Decimal(paid)
     if body.amount > balance:
         raise HTTPException(422, "Payment exceeds the outstanding invoice balance.")
     receipt_number = "RCT-" + uuid4().hex[:12].upper()
@@ -241,7 +242,7 @@ def record_payment(body: RecordPaymentInput, db: Session = Depends(get_authentic
     """), {"school": actor.institution_id, "invoice": body.invoice_id,
             "receipt": receipt_number, "amount": body.amount, "method": body.method,
             "reference": body.reference, "note": body.note, "actor": actor.id}).mappings().one()
-    new_paid = Decimal(invoice["paid"])+body.amount
+    new_paid = Decimal(paid)+body.amount
     new_status = "paid" if new_paid == Decimal(invoice["total_amount"]) else "part_paid"
     db.execute(text("""
       UPDATE public.institution_student_invoices SET status=:status
