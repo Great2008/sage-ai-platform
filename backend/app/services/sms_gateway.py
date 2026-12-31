@@ -65,7 +65,7 @@ def estimate_sms_segments(message: str) -> int:
 
 def is_valid_nigerian_phone(phone_number: str) -> bool:
     import re
-    return bool(re.fullmatch(r"\\+234[789][01]\\d{8}", phone_number or ""))
+    return bool(re.fullmatch(r"\+234[789][01]\d{8}", phone_number or ""))
 
 
 def send_transactional_sms(phone_number: str, message: str) -> SmsResult:
