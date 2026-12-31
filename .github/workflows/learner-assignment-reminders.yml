@@ -23,8 +23,8 @@ jobs:
           SAGE_LEARNER_REMINDER_SECRET: ${{ secrets.SAGE_LEARNER_REMINDER_SECRET }}
         run: |
           if [ -z "$SAGE_LEARNER_REMINDER_URL" ] || [ -z "$SAGE_LEARNER_REMINDER_SECRET" ]; then
-            echo "::error::Configure SAGE_LEARNER_REMINDER_URL and SAGE_LEARNER_REMINDER_SECRET repository secrets."
-            exit 1
+            echo "Skipping reminders until SAGE_LEARNER_REMINDER_URL and SAGE_LEARNER_REMINDER_SECRET are configured."
+            exit 0
           fi
       - name: Create due-soon in-app notifications
         env:
