@@ -836,7 +836,7 @@ jobs:
             END IF;
             IF (SELECT count(*) FROM public.sage_guardian_published_report_cards()
                 WHERE out_id='a2000000-0000-4000-8000-000000000001') <> 1 THEN
-              RAISE EXCEPTION 'FAIL: guardian cannot see linked child's published report';
+              RAISE EXCEPTION 'FAIL: guardian cannot see the linked learner published report';
             END IF;
             IF (SELECT count(*) FROM public.sage_guardian_published_report_cards()
                 WHERE out_id IN ('a2000000-0000-4000-8000-000000000002',
