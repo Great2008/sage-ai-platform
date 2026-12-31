@@ -198,8 +198,6 @@ def downgrade() -> None:
     DROP POLICY IF EXISTS reads_guardian_school_access_parent_self ON public.reads_guardian_school_access;
     DROP TRIGGER IF EXISTS reads_parent_sms_revoke_on_guardian_unlink ON public.reads_guardian_school_access;
     DROP FUNCTION IF EXISTS public.sage_revoke_parent_sms_on_access_change();
-    DROP FUNCTION IF EXISTS public.sage_parent_sms_children(uuid);
-    DROP FUNCTION IF EXISTS public.sage_parent_sms_schools();
     DROP FUNCTION IF EXISTS public.sage_refund_parent_verification_sms(uuid,text);
     DROP TABLE IF EXISTS public.reads_parent_sms_consent_events;
     DROP TABLE IF EXISTS public.reads_parent_sms_consents;
