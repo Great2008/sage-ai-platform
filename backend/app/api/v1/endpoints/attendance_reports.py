@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.security import get_authenticated_db
-from app.models.identity import User
+from app.models.identity import Institution, User
 
 router = APIRouter()
 
@@ -21,6 +21,9 @@ def _attendance_report_actor(db: Session) -> User:
     actor = db.query(User).filter(User.auth_user_id == auth_id).one_or_none()
     if not actor or not actor.is_active or actor.role not in ("institution_admin", "teacher") or not actor.institution_id:
         raise HTTPException(403, "Only authorised school staff can view attendance reports.")
+    school = db.query(Institution).filter(Institution.id == actor.institution_id, Institution.is_active.is_(True)).one_or_none()
+    if school is None:
+        raise HTTPException(403, "Your school is inactive or unavailable.")
     return actor
 
 
