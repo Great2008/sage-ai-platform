@@ -96,8 +96,15 @@ def upgrade() -> None:
       USING (public.sage_can_access_institution_report_card(institution_id,
         (SELECT id FROM public.institution_classes WHERE institution_id=institution_report_card_templates.institution_id LIMIT 1),
         created_by_user_id, false));
-    CREATE POLICY report_card_templates_admin_write
-      ON public.institution_report_card_templates FOR ALL TO sage_app
+    CREATE POLICY report_card_templates_admin_insert
+      ON public.institution_report_card_templates FOR INSERT TO sage_app
+      WITH CHECK (EXISTS (SELECT 1 FROM public.users actor
+        WHERE actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND actor.is_active=true AND actor.role='institution_admin'
+          AND actor.institution_id=institution_report_card_templates.institution_id
+          AND actor.id=created_by_user_id));
+    CREATE POLICY report_card_templates_admin_update
+      ON public.institution_report_card_templates FOR UPDATE TO sage_app
       USING (EXISTS (SELECT 1 FROM public.users actor
         WHERE actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
           AND actor.is_active=true AND actor.role='institution_admin'
@@ -105,8 +112,7 @@ def upgrade() -> None:
       WITH CHECK (EXISTS (SELECT 1 FROM public.users actor
         WHERE actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
           AND actor.is_active=true AND actor.role='institution_admin'
-          AND actor.institution_id=institution_report_card_templates.institution_id
-          AND actor.id=created_by_user_id));
+          AND actor.institution_id=institution_report_card_templates.institution_id));
     CREATE POLICY report_cards_staff_read
       ON public.institution_report_cards FOR SELECT TO sage_app
       USING (public.sage_can_access_institution_report_card(
@@ -123,12 +129,16 @@ def upgrade() -> None:
           AND institution_id=institution_report_cards.institution_id
       ) AND public.sage_can_access_institution_report_card(
         institution_id,class_id,student_user_id,false));
-    CREATE POLICY report_cards_staff_update
+    CREATE POLICY report_cards_admin_update
       ON public.institution_report_cards FOR UPDATE TO sage_app
-      USING (public.sage_can_access_institution_report_card(
-        institution_id,class_id,student_user_id,false))
-      WITH CHECK (public.sage_can_access_institution_report_card(
-        institution_id,class_id,student_user_id,false));
+      USING (EXISTS (SELECT 1 FROM public.users actor
+        WHERE actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND actor.is_active=true AND actor.role='institution_admin'
+          AND actor.institution_id=institution_report_cards.institution_id))
+      WITH CHECK (EXISTS (SELECT 1 FROM public.users actor
+        WHERE actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND actor.is_active=true AND actor.role='institution_admin'
+          AND actor.institution_id=institution_report_cards.institution_id));
     """)
 
 
