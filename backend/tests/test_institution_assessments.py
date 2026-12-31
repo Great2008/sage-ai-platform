@@ -124,39 +124,3 @@ class InstitutionGradebookProjectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class InstitutionGradebookProjectionTests(unittest.TestCase):
-    def test_gradebook_projection_exposes_aggregate_result_only(self):
-        row = {
-            "assessment_id": uuid4(),
-            "assessment_title": "Algebra test",
-            "subject": "Mathematics",
-            "due_at": datetime(2026, 12, 20, tzinfo=timezone.utc),
-            "class_id": uuid4(),
-            "class_name": "JSS 2A",
-            "student_user_id": uuid4(),
-            "student_name": "Learner A",
-            "attempts_count": 2,
-            "best_score": 85,
-            "latest_submitted_at": datetime(2026, 12, 19, tzinfo=timezone.utc),
-        }
-        result = _gradebook_entry(row)
-        self.assertEqual(result["best_score"], 85.0)
-        self.assertEqual(result["attempts_count"], 2)
-        self.assertNotIn("answers", result)
-        self.assertNotIn("correct_answer", result)
-        self.assertNotIn("explanation", result)
-
-    def test_gradebook_projection_keeps_unsubmitted_result_empty(self):
-        row = {
-            "assessment_id": uuid4(), "assessment_title": "Algebra test",
-            "subject": "Mathematics", "due_at": datetime(2026, 12, 20, tzinfo=timezone.utc),
-            "class_id": uuid4(), "class_name": "JSS 2A", "student_user_id": uuid4(),
-            "student_name": "Learner B", "attempts_count": 0, "best_score": None,
-            "latest_submitted_at": None,
-        }
-        result = _gradebook_entry(row)
-        self.assertIsNone(result["best_score"])
-        self.assertIsNone(result["latest_submitted_at"])
-        self.assertEqual(result["attempts_count"], 0)
