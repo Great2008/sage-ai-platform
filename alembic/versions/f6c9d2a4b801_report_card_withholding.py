@@ -44,6 +44,47 @@ def upgrade() -> None:
           AND withheld_at IS NULL)
       );
 
+
+    ALTER TABLE public.institution_report_cards
+      ADD CONSTRAINT uq_report_card_id_institution UNIQUE (id,institution_id);
+
+    CREATE TABLE public.institution_report_card_withholding_events (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      institution_id uuid NOT NULL REFERENCES public.institutions(id) ON DELETE RESTRICT,
+      report_card_id uuid NOT NULL,
+      action varchar(16) NOT NULL CHECK (action IN ('withheld','released')),
+      reason varchar(500) NOT NULL CHECK (length(btrim(reason)) BETWEEN 10 AND 500),
+      actor_user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE RESTRICT,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      FOREIGN KEY (report_card_id,institution_id)
+        REFERENCES public.institution_report_cards(id,institution_id) ON DELETE RESTRICT
+    );
+    CREATE INDEX institution_report_card_withholding_history_idx
+      ON public.institution_report_card_withholding_events(
+        institution_id,report_card_id,created_at DESC
+      );
+    REVOKE ALL PRIVILEGES ON public.institution_report_card_withholding_events
+      FROM PUBLIC, anon, authenticated, service_role;
+    GRANT SELECT, INSERT ON public.institution_report_card_withholding_events TO sage_app;
+    ALTER TABLE public.institution_report_card_withholding_events ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY report_card_withholding_events_admin_read
+      ON public.institution_report_card_withholding_events FOR SELECT TO sage_app
+      USING (EXISTS (
+        SELECT 1 FROM public.users actor
+        WHERE actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND actor.is_active=true AND actor.role='institution_admin'
+          AND actor.institution_id=institution_report_card_withholding_events.institution_id
+      ));
+    CREATE POLICY report_card_withholding_events_admin_insert
+      ON public.institution_report_card_withholding_events FOR INSERT TO sage_app
+      WITH CHECK (EXISTS (
+        SELECT 1 FROM public.users actor
+        WHERE actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND actor.is_active=true AND actor.role='institution_admin'
+          AND actor.institution_id=institution_report_card_withholding_events.institution_id
+          AND actor.id=actor_user_id
+      ));
+
     DROP POLICY IF EXISTS report_cards_admin_update ON public.institution_report_cards;
     CREATE POLICY report_cards_staff_draft_or_admin_update
       ON public.institution_report_cards FOR UPDATE TO sage_app
