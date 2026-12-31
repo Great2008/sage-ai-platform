@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.security import get_authenticated_db
 from app.core.config import get_settings
 from app.models.identity import User
+from app.models.institution_academics import ClassLessonAssignment, StudentEnrolment
 from app.models.lesson import Lesson, LessonVersion, LessonProgress
 from app.models.student import StudentProfile
 
@@ -584,14 +585,95 @@ def _student(db: Session):
     return actor, profile
 
 
+
+def _assigned_version_for_student(db: Session, actor: User, lesson_id: UUID):
+    row = db.query(ClassLessonAssignment, LessonVersion).join(
+        StudentEnrolment, StudentEnrolment.class_id == ClassLessonAssignment.class_id
+    ).join(
+        LessonVersion, LessonVersion.id == ClassLessonAssignment.lesson_version_id
+    ).filter(
+        StudentEnrolment.student_user_id == actor.id,
+        StudentEnrolment.status == "active",
+        StudentEnrolment.institution_id == actor.institution_id,
+        ClassLessonAssignment.institution_id == actor.institution_id,
+        ClassLessonAssignment.lesson_id == lesson_id,
+        ClassLessonAssignment.is_active.is_(True),
+        LessonVersion.status == "published",
+    ).order_by(desc(ClassLessonAssignment.assigned_at)).first()
+    return row[1] if row else None
+
+
+def _student_can_open_lesson(db: Session, actor: User, lesson: Lesson) -> LessonVersion | None:
+    if lesson.publication_scope == "platform":
+        return db.query(LessonVersion).filter(
+            LessonVersion.lesson_id == lesson.id,
+            LessonVersion.status == "published",
+        ).order_by(desc(LessonVersion.version_number)).first()
+    if lesson.publication_scope != "institution" or lesson.institution_id != actor.institution_id:
+        return None
+    return _assigned_version_for_student(db, actor, lesson.id)
+
+
+@router.get("/assigned/me")
+def list_my_assigned_lessons(db: Session = Depends(get_authenticated_db)):
+    actor, _ = _student(db)
+    rows = db.query(
+        ClassLessonAssignment, Lesson, LessonVersion
+    ).join(
+        StudentEnrolment, StudentEnrolment.class_id == ClassLessonAssignment.class_id
+    ).join(
+        Lesson, Lesson.id == ClassLessonAssignment.lesson_id
+    ).join(
+        LessonVersion, LessonVersion.id == ClassLessonAssignment.lesson_version_id
+    ).filter(
+        StudentEnrolment.student_user_id == actor.id,
+        StudentEnrolment.status == "active",
+        StudentEnrolment.institution_id == actor.institution_id,
+        ClassLessonAssignment.institution_id == actor.institution_id,
+        ClassLessonAssignment.is_active.is_(True),
+        Lesson.is_active.is_(True),
+        LessonVersion.status == "published",
+    ).order_by(ClassLessonAssignment.due_at.asc().nullslast(), ClassLessonAssignment.assigned_at.desc()).all()
+    result = []
+    for assignment, lesson, version in rows:
+        item = _serialize_lesson(lesson, version)
+        item["assignment"] = {
+            "id": str(assignment.id),
+            "due_at": assignment.due_at,
+            "assigned_at": assignment.assigned_at,
+        }
+        result.append(item)
+    return {"lessons": result}
+
+
 @router.get("/library")
 def browse_lesson_library(
     subject: str | None = None,
     topic: str | None = None,
     db: Session = Depends(get_authenticated_db),
 ):
-    _student(db)
-    query = db.query(Lesson).filter(Lesson.is_active.is_(True))
+    actor, _ = _student(db)
+    query = db.query(Lesson).filter(
+        Lesson.is_active.is_(True),
+        (
+            (Lesson.publication_scope == "platform")
+            | (
+                (Lesson.publication_scope == "institution")
+                & (Lesson.institution_id == actor.institution_id)
+                & Lesson.id.in_(
+                    db.query(ClassLessonAssignment.lesson_id).join(
+                        StudentEnrolment, StudentEnrolment.class_id == ClassLessonAssignment.class_id
+                    ).filter(
+                        StudentEnrolment.student_user_id == actor.id,
+                        StudentEnrolment.status == "active",
+                        StudentEnrolment.institution_id == actor.institution_id,
+                        ClassLessonAssignment.institution_id == actor.institution_id,
+                        ClassLessonAssignment.is_active.is_(True),
+                    )
+                )
+            )
+        )
+    )
     if subject:
         query = query.filter(Lesson.subject.ilike(f"%{subject.strip()}%"))
     if topic:
@@ -599,10 +681,7 @@ def browse_lesson_library(
     lessons = query.order_by(desc(Lesson.updated_at)).limit(200).all()
     result = []
     for lesson in lessons:
-        version = db.query(LessonVersion).filter(
-            LessonVersion.lesson_id == lesson.id,
-            LessonVersion.status == "published",
-        ).order_by(desc(LessonVersion.version_number)).first()
+        version = _student_can_open_lesson(db, actor, lesson)
         if version is not None:
             result.append(_serialize_lesson(lesson, version))
     return {"lessons": result}
@@ -610,16 +689,13 @@ def browse_lesson_library(
 
 @router.get("/library/{lesson_id}")
 def open_published_lesson(lesson_id: UUID, db: Session = Depends(get_authenticated_db)):
-    _student(db)
+    actor, _ = _student(db)
     lesson = db.query(Lesson).filter(
         Lesson.id == lesson_id, Lesson.is_active.is_(True)
     ).one_or_none()
     if lesson is None:
         raise HTTPException(status_code=404, detail="Published lesson not found or access is not available.")
-    version = db.query(LessonVersion).filter(
-        LessonVersion.lesson_id == lesson.id,
-        LessonVersion.status == "published",
-    ).order_by(desc(LessonVersion.version_number)).first()
+    version = _student_can_open_lesson(db, actor, lesson)
     if version is None:
         raise HTTPException(status_code=404, detail="Published lesson not found or access is not available.")
     return {"lesson": _serialize_lesson(lesson, version)}
@@ -631,16 +707,13 @@ def save_lesson_progress(
     request: SaveLessonProgressRequest,
     db: Session = Depends(get_authenticated_db),
 ):
-    _, profile = _student(db)
+    actor, profile = _student(db)
     lesson = db.query(Lesson).filter(
         Lesson.id == lesson_id, Lesson.is_active.is_(True)
     ).one_or_none()
     if lesson is None:
         raise HTTPException(status_code=404, detail="Published lesson not found or access is not available.")
-    version = db.query(LessonVersion).filter(
-        LessonVersion.lesson_id == lesson.id,
-        LessonVersion.status == "published",
-    ).order_by(desc(LessonVersion.version_number)).first()
+    version = _student_can_open_lesson(db, actor, lesson)
     if version is None:
         raise HTTPException(status_code=404, detail="Published lesson not found or access is not available.")
     section_keys = {
@@ -694,7 +767,7 @@ def save_lesson_progress(
 
 @router.get("/progress/me")
 def list_my_lesson_progress(db: Session = Depends(get_authenticated_db)):
-    _, profile = _student(db)
+    actor, profile = _student(db)
     rows = db.query(LessonProgress).filter(
         LessonProgress.student_id == profile.id
     ).order_by(desc(LessonProgress.last_activity_at)).limit(200).all()
@@ -705,6 +778,9 @@ def list_my_lesson_progress(db: Session = Depends(get_authenticated_db)):
         ).one_or_none()
         lesson = db.query(Lesson).filter(Lesson.id == version.lesson_id).one_or_none() if version else None
         if lesson is not None:
+            allowed_version = _student_can_open_lesson(db, actor, lesson)
+            if allowed_version is None or allowed_version.id != version.id:
+                continue
             result.append({
                 "lesson": _serialize_lesson(lesson, version),
                 "progress": {
