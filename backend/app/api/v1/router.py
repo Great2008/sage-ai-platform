@@ -14,6 +14,7 @@ from app.api.v1.endpoints.identity_cards import router as identity_cards_router
 from app.api.v1.endpoints.attendance import router as attendance_router
 from app.api.v1.endpoints.attendance_reports import router as attendance_reports_router
 from app.api.v1.endpoints.timetables import router as timetables_router
+from app.api.v1.endpoints.parent_collectors import router as parent_collectors_router
 from app.api.v1.endpoints.institution_assessments import router as institution_assessments_router
 from app.api.v1.endpoints.institution_report_cards import router as institution_report_cards_router
 from app.api.v1.endpoints.institution_term_results import router as institution_term_results_router
@@ -35,6 +36,7 @@ api_router.include_router(identity_cards_router, tags=["READS identity and ID ca
 api_router.include_router(attendance_router, tags=["Student attendance"])
 api_router.include_router(attendance_reports_router, tags=["Attendance reports"])
 api_router.include_router(timetables_router, prefix="/institutions/academic", tags=["School timetables"])
+api_router.include_router(parent_collectors_router, tags=["Parent collector management"])
 api_router.include_router(institution_assessments_router, prefix="/institution-assessments", tags=["Institution assessments"])
 api_router.include_router(institution_report_cards_router, prefix="/institution-report-cards", tags=["Institution report cards"])
 api_router.include_router(institution_term_results_router, prefix="/institution-academics", tags=["Official term results and promotion"])
