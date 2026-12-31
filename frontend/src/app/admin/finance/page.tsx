@@ -77,14 +77,14 @@ export default function SchoolFinancePage(){
   if(!paymentInvoice||Number(paymentAmount)<=0)return setError("Choose an invoice and enter a valid payment amount.");
   setBusy(true);setError("");setNotice("");
   try{
-   const result=await sageApiFetch<{receipt:{receipt_number:string;balance:string}}>("/api/v1/institution-finance/payments",{method:"POST",body:JSON.stringify({invoice_id:paymentInvoice,amount:Number(paymentAmount),method,reference:reference||null})});
+   const result=await sageApiFetch<{receipt:{id:string;receipt_number:string;balance:string}}>("/api/v1/institution-finance/payments",{method:"POST",body:JSON.stringify({invoice_id:paymentInvoice,amount:Number(paymentAmount),method,reference:reference||null})});
    const receiptData=await sageApiFetch<{receipt:Receipt}>("/api/v1/institution-finance/receipts/"+result.receipt.id);
    setReceipt(receiptData.receipt);
    setNotice("Payment recorded. Receipt "+result.receipt.receipt_number+". Remaining balance "+money(result.receipt.balance)+".");
    setPaymentAmount("");setReference("");setPaymentInvoice("");await refresh();
   }catch(e){setError(e instanceof Error?e.message:"Could not record payment.");}finally{setBusy(false);}
  };
- return <AppShell><main style={{maxWidth:1100,margin:"0 auto",padding:24,color:"#30243b"}}>
+ return <AppShell title="School Finance"><main style={{maxWidth:1100,margin:"0 auto",padding:24,color:"#30243b"}}>
   <h1 style={{fontSize:28,fontWeight:800}}>School Finance</h1>
   <p style={{color:"#70647b"}}>Manage class fee schedules, student invoices, recorded payments and receipts.</p>
   <p style={{fontSize:13,color:"#766b80"}}>This records payments received by the school. It does not process card, bank or wallet payments.</p>
