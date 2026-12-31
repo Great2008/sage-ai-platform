@@ -1,5 +1,5 @@
 import {
-  Building2, ClipboardCheck, CreditCard, FilePenLine, LayoutDashboard, School, Settings, ShieldCheck, Users, ClipboardList, ChartNoAxesCombined,
+  Building2, ClipboardCheck, CreditCard, FilePenLine, LayoutDashboard, School, Settings, ShieldCheck, Users, ClipboardList, BarChart3,
   type LucideIcon,
 } from "lucide-react";
 
