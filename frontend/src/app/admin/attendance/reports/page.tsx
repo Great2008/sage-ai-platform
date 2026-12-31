@@ -27,7 +27,7 @@ function todayLocal() {
 }
 function formatDateTime(value: string, timezone: string) {\n  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(value));\n}\nfunction csvCell(value: unknown) {
   const raw = String(value ?? "");
-  const safe = /^[=+@\\-\\t\\r]/.test(raw) ? "'" + raw : raw;
+  const safe = /^[=+\\-@]/.test(raw) ? "'" + raw : raw;
   return '"' + safe.replace(/"/g, '""') + '"';
 }
 
