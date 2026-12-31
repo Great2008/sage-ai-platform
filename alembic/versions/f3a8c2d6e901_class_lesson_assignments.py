@@ -119,8 +119,54 @@ def upgrade() -> None:
             )
         )
       );
+
+    -- Teachers and school administrators may review progress only for lessons
+    -- assigned to their institution's active classes. The SECURITY DEFINER
+    -- helper avoids widening student_profiles or lesson_progress self-access.
+    CREATE OR REPLACE FUNCTION public.sage_can_view_class_lesson_progress(
+      p_student_profile uuid,p_lesson_version uuid
+    ) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path=pg_catalog,public,pg_temp AS $sage$
+      SELECT EXISTS (
+        SELECT 1
+        FROM public.student_profiles sp
+        JOIN public.users learner ON learner.id=sp.user_id
+          AND learner.role='student' AND learner.is_active=true
+        JOIN public.student_enrolments se ON se.student_user_id=learner.id
+          AND se.status='active'
+        JOIN public.class_lesson_assignments cla ON cla.class_id=se.class_id
+          AND cla.institution_id=se.institution_id
+          AND cla.lesson_version_id=p_lesson_version AND cla.is_active=true
+        JOIN public.lessons l ON l.id=cla.lesson_id AND l.is_active=true
+        JOIN public.lesson_versions lv ON lv.id=cla.lesson_version_id
+          AND lv.status='published'
+        JOIN public.users actor ON actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+          AND actor.is_active=true AND actor.institution_id=se.institution_id
+        WHERE sp.id=p_student_profile
+          AND (
+            actor.role='institution_admin'
+            OR (actor.role='teacher' AND EXISTS (
+              SELECT 1 FROM public.teaching_assignments ta
+              WHERE ta.class_id=cla.class_id AND ta.institution_id=cla.institution_id
+                AND ta.teacher_user_id=actor.id AND ta.is_active=true
+                AND ta.subject=l.subject
+            ))
+          )
+      )
+    $sage$;
+    REVOKE ALL ON FUNCTION public.sage_can_view_class_lesson_progress(uuid,uuid) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.sage_can_view_class_lesson_progress(uuid,uuid) TO sage_app;
+
+    CREATE POLICY sage_lesson_progress_class_staff_select
+      ON public.lesson_progress FOR SELECT TO sage_app
+      USING (public.sage_can_view_class_lesson_progress(student_id,lesson_version_id));
     """)
 
 
 def downgrade() -> None:
-    op.execute("DROP TABLE IF EXISTS public.class_lesson_assignments;")
+    op.execute("""
+      DROP POLICY IF EXISTS sage_lesson_progress_class_staff_select ON public.lesson_progress;
+      DROP FUNCTION IF EXISTS public.sage_can_view_class_lesson_progress(uuid,uuid);
+      DROP TABLE IF EXISTS public.class_lesson_assignments;
+    """)
