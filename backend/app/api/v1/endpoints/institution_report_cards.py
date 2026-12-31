@@ -332,7 +332,14 @@ def list_class_report_cards(class_id: UUID, academic_session_id: UUID, term: str
     rows = db.execute(text("""
       SELECT rc.id,rc.student_user_id,rc.student_name,rc.class_name,rc.term,
              rc.status,rc.generated_at,rc.published_at,rc.snapshot,
-             rc.withheld_reason,rc.withheld_at
+             rc.withheld_reason,rc.withheld_at,
+             (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                'action',event.action,'reason',event.reason,
+                'created_at',event.created_at,'actor_user_id',event.actor_user_id
+              ) ORDER BY event.created_at DESC),'[]'::jsonb)
+              FROM public.institution_report_card_withholding_events event
+              WHERE event.report_card_id=rc.id
+                AND event.institution_id=rc.institution_id) AS withholding_history
       FROM public.institution_report_cards rc
       WHERE rc.institution_id=:school AND rc.class_id=:class_id
         AND rc.academic_session_id=:session_id AND rc.term=:term
@@ -347,6 +354,7 @@ def list_class_report_cards(class_id: UUID, academic_session_id: UUID, term: str
         "published_at": row["published_at"].isoformat() if row["published_at"] else None,
         "snapshot": row["snapshot"], "withheld_reason": row["withheld_reason"],
         "withheld_at": row["withheld_at"].isoformat() if row["withheld_at"] else None,
+        "withholding_history": row["withholding_history"],
     } for row in rows]}
 
 
