@@ -1,11 +1,15 @@
 """Private in-app notifications for authenticated SAGE users."""
 from datetime import datetime, timezone
+import hmac
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.security import get_authenticated_db
+from app.core.database import get_db
+from app.core.config import get_settings
+from sqlalchemy import text
 from app.models.identity import User
 from app.models.notification import UserNotification
 
@@ -75,3 +79,18 @@ def mark_all_notifications_read(db: Session = Depends(get_authenticated_db)):
     ).update({UserNotification.read_at: now}, synchronize_session=False)
     db.commit()
     return {"updated": count}
+
+
+
+@router.post("/internal/due-reminders", include_in_schema=False)
+def dispatch_due_soon_reminders(
+    reminder_secret: str | None = Header(default=None, alias="X-SAGE-Reminder-Secret"),
+    db: Session = Depends(get_db),
+):
+    """Scheduled idempotent reminder runner; never accepts a school-user session."""
+    expected = get_settings().SAGE_LEARNER_REMINDER_SECRET
+    if not expected or len(expected) < 32 or not reminder_secret or not hmac.compare_digest(reminder_secret, expected):
+        raise HTTPException(status_code=401, detail="Invalid reminder dispatcher credential.")
+    inserted = db.execute(text("SELECT public.sage_create_due_soon_notifications()")).scalar_one()
+    db.commit()
+    return {"created": int(inserted or 0)}
