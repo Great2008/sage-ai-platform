@@ -342,6 +342,26 @@ def assign_teacher(class_id: UUID, request: TeachingAssignmentRequest, db: Sessi
     return {"assignment": {"id": str(item.id), "class_id": str(class_id), "teacher_user_id": str(teacher.id), "subject": item.subject, "is_active": item.is_active}}
 
 
+@router.delete("/classes/{class_id}/assignments/{assignment_id}")
+def remove_teacher_assignment(
+    class_id: UUID,
+    assignment_id: UUID,
+    db: Session = Depends(get_authenticated_db),
+):
+    actor = _actor(db, ("institution_admin",))
+    assignment = db.query(TeachingAssignment).filter(
+        TeachingAssignment.id == assignment_id,
+        TeachingAssignment.class_id == class_id,
+        TeachingAssignment.institution_id == actor.institution_id,
+        TeachingAssignment.is_active.is_(True),
+    ).with_for_update().one_or_none()
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Active teaching assignment not found.")
+    assignment.is_active = False
+    db.commit()
+    return {"assignment_id": str(assignment.id), "is_active": False}
+
+
 @router.patch("/enrolments/{enrolment_id}/end")
 def end_enrolment(enrolment_id: UUID, event_type: str, notes: str | None = None, db: Session = Depends(get_authenticated_db)):
     actor = _actor(db, ("institution_admin",))
