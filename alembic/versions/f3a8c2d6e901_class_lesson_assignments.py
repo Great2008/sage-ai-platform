@@ -161,12 +161,113 @@ def upgrade() -> None:
     CREATE POLICY sage_lesson_progress_class_staff_select
       ON public.lesson_progress FOR SELECT TO sage_app
       USING (public.sage_can_view_class_lesson_progress(student_id,lesson_version_id));
+
+    CREATE POLICY sage_lessons_teacher_assigned_select
+      ON public.lessons FOR SELECT TO sage_app
+      USING (
+        publication_scope='institution'
+        AND EXISTS (
+          SELECT 1 FROM public.users actor
+          JOIN public.teaching_assignments ta
+            ON ta.teacher_user_id=actor.id
+           AND ta.institution_id=lessons.institution_id
+           AND ta.is_active=true
+          WHERE actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+            AND actor.is_active=true AND actor.role='teacher'
+            AND actor.institution_id=lessons.institution_id
+            AND ta.subject=lessons.subject
+        )
+      );
+
+    CREATE POLICY sage_lesson_versions_teacher_assigned_select
+      ON public.lesson_versions FOR SELECT TO sage_app
+      USING (
+        status='published'
+        AND EXISTS (
+          SELECT 1 FROM public.lessons l
+          JOIN public.users actor
+            ON actor.auth_user_id::text=current_setting('sage.auth_user_id',true)
+           AND actor.is_active=true AND actor.role='teacher'
+           AND actor.institution_id=l.institution_id
+          JOIN public.teaching_assignments ta
+            ON ta.teacher_user_id=actor.id AND ta.institution_id=l.institution_id
+           AND ta.is_active=true AND ta.subject=l.subject
+          WHERE l.id=lesson_versions.lesson_id
+            AND l.publication_scope='institution'
+        )
+      );
+
+    CREATE OR REPLACE FUNCTION public.sage_can_access_lesson(target_lesson_id uuid)
+    RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path=pg_catalog,public,pg_temp AS $sage$
+      SELECT EXISTS (
+        SELECT 1 FROM public.lessons l
+        JOIN public.users viewer
+          ON viewer.auth_user_id::text=current_setting('sage.auth_user_id',true)
+        WHERE l.id=target_lesson_id AND l.is_active=true
+          AND viewer.is_active=true AND viewer.role='student'
+          AND EXISTS (
+            SELECT 1 FROM public.lesson_versions lv
+            WHERE lv.lesson_id=l.id AND lv.status='published'
+          )
+          AND (
+            (l.access_type='free' AND l.publication_scope='platform')
+            OR (
+              l.publication_scope='institution'
+              AND l.access_type IN ('free','institution')
+              AND viewer.institution_id=l.institution_id
+              AND EXISTS (
+                SELECT 1
+                FROM public.student_enrolments se
+                JOIN public.class_lesson_assignments cla
+                  ON cla.class_id=se.class_id
+                 AND cla.institution_id=se.institution_id
+                 AND cla.lesson_id=l.id AND cla.is_active=true
+                WHERE se.student_user_id=viewer.id
+                  AND se.institution_id=viewer.institution_id
+                  AND se.status='active'
+              )
+            )
+            OR (
+              l.access_type='subscription'
+              AND (l.publication_scope='platform' OR viewer.institution_id=l.institution_id)
+              AND EXISTS (
+                SELECT 1 FROM public.lesson_access_grants g
+                WHERE g.lesson_id=l.id AND g.user_id=viewer.id
+                  AND g.valid_from<=now()
+                  AND (g.valid_until IS NULL OR g.valid_until>now())
+              )
+            )
+          )
+      )
+    $sage$;
     """)
 
 
 def downgrade() -> None:
     op.execute("""
       DROP POLICY IF EXISTS sage_lesson_progress_class_staff_select ON public.lesson_progress;
+      DROP POLICY IF EXISTS sage_lessons_teacher_assigned_select ON public.lessons;
+      DROP POLICY IF EXISTS sage_lesson_versions_teacher_assigned_select ON public.lesson_versions;
       DROP FUNCTION IF EXISTS public.sage_can_view_class_lesson_progress(uuid,uuid);
+      CREATE OR REPLACE FUNCTION public.sage_can_access_lesson(target_lesson_id uuid)
+      RETURNS boolean
+      LANGUAGE sql STABLE SECURITY DEFINER
+      SET search_path TO 'public','pg_temp' AS $sage$
+        SELECT EXISTS (
+          SELECT 1 FROM public.lessons l
+          JOIN public.users viewer ON viewer.auth_user_id::text=current_setting('sage.auth_user_id',true)
+          WHERE l.id=target_lesson_id AND l.is_active=true AND viewer.is_active=true AND viewer.role='student'
+            AND EXISTS (SELECT 1 FROM public.lesson_versions lv WHERE lv.lesson_id=l.id AND lv.status='published')
+            AND (
+              (l.access_type='free' AND (l.publication_scope='platform' OR viewer.institution_id=l.institution_id))
+              OR (l.access_type='institution' AND viewer.institution_id=l.institution_id)
+              OR (l.access_type='subscription' AND (l.publication_scope='platform' OR viewer.institution_id=l.institution_id)
+                AND EXISTS (SELECT 1 FROM public.lesson_access_grants g WHERE g.lesson_id=l.id AND g.user_id=viewer.id
+                  AND g.valid_from<=now() AND (g.valid_until IS NULL OR g.valid_until>now())))
+            )
+        )
+      $sage$;
       DROP TABLE IF EXISTS public.class_lesson_assignments;
     """)
