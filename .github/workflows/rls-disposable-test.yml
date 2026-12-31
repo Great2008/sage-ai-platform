@@ -2,7 +2,7 @@ name: Disposable PostgreSQL RLS integration test
 
 on:
   pull_request:
-    branches: [main, feat/institution-assessments, feat/institution-gradebook, feat/institution-report-cards, feat/guardian-report-card-access]
+    branches: [main, feat/institution-assessments, feat/institution-gradebook, feat/institution-report-cards, feat/guardian-report-card-access, feat/school-operations-staff]
     paths:
       - "alembic/**"
       - "backend/app/models/**"
@@ -363,6 +363,32 @@ jobs:
              '{"learner_name":"Student B","school_name":"Institution B"}'::jsonb,
              'published','10000000-0000-4000-8000-000000000012',now(),
              NULL,NULL,NULL,NULL);
+
+          INSERT INTO institution_term_results (
+            institution_id, school_student_id, class_id, academic_session_id, term,
+            subject, score, max_score, teacher_remark, status, entered_by_user_id,
+            published_by_user_id, published_at
+          ) VALUES
+            ('10000000-0000-4000-8000-000000000001',
+             '80000000-0000-4000-8000-000000000001',
+             '40000000-0000-4000-8000-000000000001',
+             '30000000-0000-4000-8000-000000000001',
+             'First Term','Mathematics',80,100,'Good progress','published',
+             '10000000-0000-4000-8000-000000000011',
+             '10000000-0000-4000-8000-000000000011',now()),
+            ('10000000-0000-4000-8000-000000000001',
+             '80000000-0000-4000-8000-000000000001',
+             '40000000-0000-4000-8000-000000000001',
+             '30000000-0000-4000-8000-000000000001',
+             'First Term','English',90,100,'Excellent','published',
+             '10000000-0000-4000-8000-000000000011',
+             '10000000-0000-4000-8000-000000000011',now()),
+            ('10000000-0000-4000-8000-000000000001',
+             '80000000-0000-4000-8000-000000000001',
+             '40000000-0000-4000-8000-000000000001',
+             '30000000-0000-4000-8000-000000000001',
+             'First Term','Physics',55,100,'Draft only','draft',
+             '10000000-0000-4000-8000-000000000011',NULL,NULL);
 
           SET ROLE sage_app_login;
           BEGIN;
@@ -858,6 +884,34 @@ jobs:
           END
           $body$;
 
+          -- Guardian A sees only published official term results for the same active linked child.
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM public.sage_guardian_published_term_results()) <> 1 THEN
+              RAISE EXCEPTION 'FAIL: guardian should see one official result snapshot for linked child';
+            END IF;
+            IF (SELECT jsonb_array_length(out_snapshot->'subjects')
+                FROM public.sage_guardian_published_term_results()) <> 2 THEN
+              RAISE EXCEPTION 'FAIL: official result snapshot must contain only the two published subjects';
+            END IF;
+            IF EXISTS (
+              SELECT 1
+              FROM public.sage_guardian_published_term_results() result
+              CROSS JOIN LATERAL jsonb_array_elements(result.out_snapshot->'subjects') subject
+              WHERE subject->>'subject' = 'Physics'
+            ) THEN
+              RAISE EXCEPTION 'FAIL: guardian can see a draft official subject result';
+            END IF;
+            IF (SELECT out_snapshot->>'official_result'
+                FROM public.sage_guardian_published_term_results()) <> 'true' THEN
+              RAISE EXCEPTION 'FAIL: official result snapshot is not identified as an official result';
+            END IF;
+            IF (SELECT count(*) FROM public.institution_term_results) <> 0 THEN
+              RAISE EXCEPTION 'FAIL: guardian can bypass the scoped official-results function with direct table access';
+            END IF;
+          END
+          $body$;
+
           -- Revoking the KNOVA school link immediately removes family report access.
           RESET ROLE;
           UPDATE public.knova_link_requests SET status='revoked',revoked_at=now()
@@ -868,6 +922,9 @@ jobs:
           BEGIN
             IF (SELECT count(*) FROM public.sage_guardian_published_report_cards()) <> 0 THEN
               RAISE EXCEPTION 'FAIL: revoked guardian-school link still exposes report cards';
+            END IF;
+            IF (SELECT count(*) FROM public.sage_guardian_published_term_results()) <> 0 THEN
+              RAISE EXCEPTION 'FAIL: revoked guardian-school link still exposes official term results';
             END IF;
           END
           $body$;
