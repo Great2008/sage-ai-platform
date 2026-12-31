@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -42,7 +42,6 @@ class ReportCardConfiguration(BaseModel):
             GradeBand(minimum_score=0, grade="F", remark="Needs improvement"),
         ], min_length=2, max_length=12
     )
-    subject_weights: dict[str, float] = Field(default_factory=dict)
     custom_fields: list[str] = Field(default_factory=list, max_length=12)
 
     @field_validator("grading_scale")
@@ -52,6 +51,13 @@ class ReportCardConfiguration(BaseModel):
         if len(scores) != len(set(scores)) or 0 not in scores:
             raise ValueError("Grade bands must have unique thresholds and include 0.")
         return sorted(value, key=lambda band: band.minimum_score, reverse=True)
+
+    @field_validator("logo_url")
+    @classmethod
+    def validate_logo_url(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith(("https://", "http://")):
+            raise ValueError("Logo URL must use HTTP or HTTPS.")
+        return value
 
     @field_validator("custom_fields")
     @classmethod
@@ -81,6 +87,16 @@ class GenerateReportCards(BaseModel):
     class_id: UUID
     academic_session_id: UUID
     term: str = Field(min_length=2, max_length=80)
+    term_starts_on: date
+    term_ends_on: date
+
+    @field_validator("term_ends_on")
+    @classmethod
+    def validate_term_dates(cls, value: date, info) -> date:
+        start = info.data.get("term_starts_on")
+        if start and value < start:
+            raise ValueError("Term end date cannot be before its start date.")
+        return value
 
     @field_validator("term")
     @classmethod
@@ -199,6 +215,7 @@ def generate_report_cards(body: GenerateReportCards,
         ON at.assessment_id=a.id AND at.student_user_id=u.id
       WHERE a.institution_id=:school AND a.class_id=:class_id
         AND c.academic_session_id=:session_id AND a.status IN ('published','closed')
+        AND a.due_at::date BETWEEN :term_starts_on AND :term_ends_on
         AND u.institution_id=:school AND u.role='student' AND u.is_active=true
         AND EXISTS (SELECT 1 FROM public.student_enrolments se
           WHERE se.institution_id=:school AND se.class_id=:class_id
@@ -206,7 +223,8 @@ def generate_report_cards(body: GenerateReportCards,
       GROUP BY a.id,a.subject,a.title,u.id
       ORDER BY a.subject,a.title
     """), {"school": actor.institution_id, "class_id": body.class_id,
-            "session_id": body.academic_session_id}).mappings().all()
+            "session_id": body.academic_session_id, "term_starts_on": body.term_starts_on,
+            "term_ends_on": body.term_ends_on}).mappings().all()
     by_student: dict[str, dict[str, list[float]]] = {str(item["student_id"]): {} for item in learners}
     for result in assessments:
         if result["best_score"] is not None:
@@ -222,12 +240,20 @@ def generate_report_cards(body: GenerateReportCards,
             subjects.append({"subject": subject, "average_score": average,
                              "grade": grade["grade"], "remark": grade["remark"],
                              "assessments_count": len(scores)})
-        overall = round(sum(item["average_score"] for item in subjects) / len(subjects), 2) if subjects else None
+        overall = None
+        if subjects:
+            weights = config.get("subject_weights", {})
+            weighted_total = sum(item["average_score"] * float(weights.get(item["subject"], 1))
+                                 for item in subjects)
+            total_weight = sum(float(weights.get(item["subject"], 1)) for item in subjects)
+            overall = round(weighted_total / total_weight, 2) if total_weight > 0 else None
         snapshot = {
             "school_name": config.get("school_name"), "school_address": config.get("school_address"),
             "logo_url": config.get("logo_url"), "primary_colour": config.get("primary_colour", "#4b267d"),
             "learner_name": learner["full_name"], "class_name": class_row["name"],
             "academic_session": class_row["session_name"], "term": body.term,
+            "term_starts_on": body.term_starts_on.isoformat(),
+            "term_ends_on": body.term_ends_on.isoformat(),
             "subjects": subjects, "overall_average": overall,
             "overall_grade": _grade_for(overall, bands) if overall is not None else None,
             "attendance": None, "class_position": None, "teacher_comment": None,
