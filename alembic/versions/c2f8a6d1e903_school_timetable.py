@@ -267,6 +267,6 @@ def downgrade() -> None:
     DROP POLICY IF EXISTS academic_timetables_select ON public.academic_timetables;
     DROP TABLE IF EXISTS public.timetable_slots;
     DROP TABLE IF EXISTS public.academic_timetables;
-    DROP FUNCTION IF EXISTS public.sage_can_view_timetable(uuid,uuid);
-    DROP FUNCTION IF EXISTS public.sage_is_timetable_admin(uuid);
+    DROP FUNCTION IF EXISTS public.sage_can_view_timetable_teacher(uuid);\n    DROP FUNCTION IF EXISTS public.sage_can_view_timetable(uuid,uuid);
+    DROP FUNCTION IF EXISTS public.sage_is_timetable_admin(uuid);\n    ALTER TABLE public.teaching_assignments DROP CONSTRAINT IF EXISTS uq_timetable_teaching_assignment_scope;
     """)
