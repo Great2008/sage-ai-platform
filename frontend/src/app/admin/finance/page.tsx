@@ -9,6 +9,7 @@ type Session={id:string;name:string};
 type FeeSchedule={id:string;title:string;term:string;status:string;class_name:string;academic_session:string;items:{label:string;amount:string}[];total_amount:string};
 type Invoice={id:string;invoice_number:string;student_name:string;admission_number:string;class_name:string;term:string;academic_session_name:string;total_amount:string;amount_paid:string;balance:string;status:string};
 type Summary={invoice_count:number;invoiced:string;collected:string;outstanding:string};
+type Receipt=Record<string,string>;
 const panel:React.CSSProperties={background:"#fff",border:"1px solid #e8e1ef",borderRadius:14,padding:18,marginBottom:16};
 const field:React.CSSProperties={display:"grid",gap:5,fontSize:13,fontWeight:650,color:"#4c4058"};
 const input:React.CSSProperties={width:"100%",boxSizing:"border-box",padding:"9px 11px",border:"1px solid #ded6e7",borderRadius:8,background:"#fff",color:"#30243b"};
@@ -28,6 +29,7 @@ export default function SchoolFinancePage(){
  const [schedules,setSchedules]=useState<FeeSchedule[]>([]);
  const [invoices,setInvoices]=useState<Invoice[]>([]);
  const [summary,setSummary]=useState<Summary|null>(null);
+ const [receipt,setReceipt]=useState<Receipt|null>(null);
  const [paymentInvoice,setPaymentInvoice]=useState("");
  const [paymentAmount,setPaymentAmount]=useState("");
  const [method,setMethod]=useState("bank_transfer");
@@ -76,6 +78,8 @@ export default function SchoolFinancePage(){
   setBusy(true);setError("");setNotice("");
   try{
    const result=await sageApiFetch<{receipt:{receipt_number:string;balance:string}}>("/api/v1/institution-finance/payments",{method:"POST",body:JSON.stringify({invoice_id:paymentInvoice,amount:Number(paymentAmount),method,reference:reference||null})});
+   const receiptData=await sageApiFetch<{receipt:Receipt}>("/api/v1/institution-finance/receipts/"+result.receipt.id);
+   setReceipt(receiptData.receipt);
    setNotice("Payment recorded. Receipt "+result.receipt.receipt_number+". Remaining balance "+money(result.receipt.balance)+".");
    setPaymentAmount("");setReference("");setPaymentInvoice("");await refresh();
   }catch(e){setError(e instanceof Error?e.message:"Could not record payment.");}finally{setBusy(false);}
