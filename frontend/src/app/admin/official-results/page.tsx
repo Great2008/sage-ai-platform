@@ -84,8 +84,8 @@ export default function OfficialResultsPage(){
   catch(e){setError(e instanceof Error?e.message:"Could not promote students.");}finally{setBusy(false);}
  };
  const toggle=(id:string)=>setSelected(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);
- if(loading)return <AppShell><main style={{padding:24}}>Loading official academic records…</main></AppShell>;
- return <AppShell><main style={{maxWidth:1100,margin:"0 auto",padding:24,color:"#30243b"}}>
+ if(loading)return <AppShell title="Official Results & Promotion"><main style={{padding:24}}>Loading official academic records…</main></AppShell>;
+ return <AppShell title="Official Results & Promotion"><main style={{maxWidth:1100,margin:"0 auto",padding:24,color:"#30243b"}}>
   <header style={{marginBottom:18}}><h1 style={{fontSize:26,fontWeight:800,margin:0}}>Official Results & Promotion</h1><p style={{color:"#71677b",marginTop:6}}>Enter school term scores, publish approved results and maintain student progression history.</p></header>
   {error&&<div role="alert" style={{...panel,borderColor:"#d98b8b",color:"#8b2525"}}>{error}</div>}
   {notice&&<div role="status" style={{...panel,color:"#28613e"}}>{notice}</div>}
