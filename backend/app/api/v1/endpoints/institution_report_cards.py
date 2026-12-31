@@ -335,9 +335,11 @@ def list_class_report_cards(class_id: UUID, academic_session_id: UUID, term: str
              rc.withheld_reason,rc.withheld_at,
              (SELECT COALESCE(jsonb_agg(jsonb_build_object(
                 'action',event.action,'reason',event.reason,
-                'created_at',event.created_at,'actor_user_id',event.actor_user_id
+                'created_at',event.created_at,'actor_user_id',event.actor_user_id,
+                'actor_name',actor.full_name
               ) ORDER BY event.created_at DESC),'[]'::jsonb)
               FROM public.institution_report_card_withholding_events event
+              LEFT JOIN public.users actor ON actor.id=event.actor_user_id
               WHERE event.report_card_id=rc.id
                 AND event.institution_id=rc.institution_id) AS withholding_history
       FROM public.institution_report_cards rc
