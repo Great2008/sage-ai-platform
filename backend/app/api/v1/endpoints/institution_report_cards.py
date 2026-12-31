@@ -473,3 +473,19 @@ def get_my_report_cards(db: Session = Depends(get_authenticated_db)):
         "id": str(row["id"]), "snapshot": row["snapshot"],
         "published_at": row["published_at"].isoformat() if row["published_at"] else None,
     } for row in rows]}
+
+
+@router.get("/family")
+def get_family_report_cards(db: Session = Depends(get_authenticated_db)):
+    """Return published report cards for this guardian's actively linked children."""
+    rows = db.execute(text("""
+      SELECT out_id,out_snapshot,out_published_at
+      FROM public.sage_guardian_published_report_cards()
+      ORDER BY out_published_at DESC NULLS LAST
+      LIMIT 100
+    """)).mappings().all()
+    return {"report_cards": [{
+        "id": str(row["out_id"]),
+        "snapshot": row["out_snapshot"],
+        "published_at": row["out_published_at"].isoformat() if row["out_published_at"] else None,
+    } for row in rows]}
