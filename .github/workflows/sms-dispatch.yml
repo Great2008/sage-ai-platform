@@ -1,0 +1,37 @@
+name: READS attendance SMS dispatch
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reads-attendance-sms-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate dispatcher configuration
+        env:
+          SAGE_SMS_DISPATCH_URL: ${{ secrets.SAGE_SMS_DISPATCH_URL }}
+          SAGE_SMS_DISPATCH_SECRET: ${{ secrets.SAGE_SMS_DISPATCH_SECRET }}
+        run: |
+          if [ -z "$SAGE_SMS_DISPATCH_URL" ] || [ -z "$SAGE_SMS_DISPATCH_SECRET" ]; then
+            echo "::error::Configure SAGE_SMS_DISPATCH_URL and SAGE_SMS_DISPATCH_SECRET repository secrets."
+            exit 1
+          fi
+      - name: Dispatch pending attendance notifications
+        env:
+          SAGE_SMS_DISPATCH_URL: ${{ secrets.SAGE_SMS_DISPATCH_URL }}
+          SAGE_SMS_DISPATCH_SECRET: ${{ secrets.SAGE_SMS_DISPATCH_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 240 \
+            --retry 2 --retry-all-errors --retry-delay 3 \
+            -H "Authorization: Bearer ${SAGE_SMS_DISPATCH_SECRET}" \
+            "${SAGE_SMS_DISPATCH_URL}"
