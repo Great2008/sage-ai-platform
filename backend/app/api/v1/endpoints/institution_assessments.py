@@ -399,7 +399,5 @@ def institution_gradebook(
     }).mappings().all()
     return {
         "rows": [_gradebook_entry(row) for row in rows],
-
         "truncated": len(rows) == 10000,
     }
-}
