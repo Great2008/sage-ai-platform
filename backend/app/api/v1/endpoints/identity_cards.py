@@ -544,15 +544,10 @@ def confirm_pickup(body: ConfirmPickupRequest, db: Session = Depends(get_authent
         "school":staff.institution_id,"actor":staff.auth_user_id}).mappings().first()
     if not challenge:
         raise HTTPException(409,"The pickup verification expired or has already been used. Verify the collector again.")
-    row = db.execute(text("""UPDATE public.reads_guardian_collector_authorizations
-        SET uses=uses+1,
-            status=CASE WHEN uses+1>=max_uses THEN 'exhausted' ELSE status END
-        WHERE id=:id AND institution_id=:school
-          AND child_auth_user_id=:child AND status='active'
-          AND valid_from<=now() AND valid_until>now() AND uses<max_uses
-        RETURNING guardian_auth_user_id,collector_auth_user_id,child_auth_user_id,uses,max_uses,status"""),
-        {"id":body.authorization_id,"school":staff.institution_id,
-         "child":challenge["child_auth_user_id"]}).mappings().first()
+    row = db.execute(text("""SELECT * FROM public.sage_confirm_collector_handover(
+        :authorization,:school,:child,:actor)"""),
+        {"authorization":body.authorization_id,"school":staff.institution_id,
+         "child":challenge["child_auth_user_id"],"actor":staff.auth_user_id}).mappings().first()
     if not row:
         raise HTTPException(409,"This collector authorisation is no longer valid or has already been used.")
     db.execute(text("""INSERT INTO public.reads_id_card_events
