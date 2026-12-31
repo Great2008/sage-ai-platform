@@ -35,7 +35,7 @@ def upgrade() -> None:
           to_char(assignment.due_at AT TIME ZONE 'UTC', 'DD Mon YYYY at HH24:MI') ||
           ' UTC. Make time to complete it.',
         '/learning/lessons/' || lesson.id::text,
-        'class-lesson:' || assignment.id::text || ':due-soon:' ||
+        'class-lesson:' || assignment.id::text || chr(58) || 'due-soon' || chr(58) ||
           to_char(assignment.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')
       FROM public.class_lesson_assignments assignment
       JOIN public.institution_classes class
