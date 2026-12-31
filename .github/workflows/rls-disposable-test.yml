@@ -205,7 +205,8 @@ jobs:
             ('10000000-0000-4000-8000-000000000021', '20000000-0000-4000-8000-000000000021', 'Teacher A', 'teacher-a@example.invalid', 'teacher', '10000000-0000-4000-8000-000000000001', true),
             ('10000000-0000-4000-8000-000000000022', '20000000-0000-4000-8000-000000000022', 'Teacher B', 'teacher-b@example.invalid', 'teacher', '10000000-0000-4000-8000-000000000002', true),
             ('10000000-0000-4000-8000-000000000031', '20000000-0000-4000-8000-000000000031', 'Student A', 'student-a@example.invalid', 'student', '10000000-0000-4000-8000-000000000001', true),
-            ('10000000-0000-4000-8000-000000000032', '20000000-0000-4000-8000-000000000032', 'Student B', 'student-b@example.invalid', 'student', '10000000-0000-4000-8000-000000000002', true);
+            ('10000000-0000-4000-8000-000000000032', '20000000-0000-4000-8000-000000000032', 'Student B', 'student-b@example.invalid', 'student', '10000000-0000-4000-8000-000000000002', true),
+            ('10000000-0000-4000-8000-000000000041', '20000000-0000-4000-8000-000000000041', 'Parent A', 'parent-a@example.invalid', 'guardian', NULL, true);
 
           INSERT INTO academic_sessions (id, institution_id, name, starts_on, ends_on, is_current, is_active)
           VALUES
@@ -221,6 +222,26 @@ jobs:
           VALUES
             ('50000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000031', 'active'),
             ('50000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000032', 'active');
+
+          INSERT INTO reads_guardian_school_access (
+            guardian_auth_user_id,child_auth_user_id,institution_id,knova_link_ref,guardian_link_ref,status
+          ) VALUES
+            ('20000000-0000-4000-8000-000000000041','20000000-0000-4000-8000-000000000031',
+             '10000000-0000-4000-8000-000000000001','71000000-0000-4000-8000-000000000001',
+             '72000000-0000-4000-8000-000000000011','active'),
+            ('20000000-0000-4000-8000-000000000041','20000000-0000-4000-8000-000000000032',
+             '10000000-0000-4000-8000-000000000002','71000000-0000-4000-8000-000000000002',
+             '72000000-0000-4000-8000-000000000012','active');
+
+          DO $body$
+          BEGIN
+            IF (SELECT count(*) FROM reads_id_cards
+                WHERE auth_user_id='20000000-0000-4000-8000-000000000041'
+                  AND category='parent' AND institution_id IS NULL AND status='active') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: a guardian linked to multiple children/schools must receive exactly one family card';
+            END IF;
+          END
+          $body$;
 
           INSERT INTO teaching_assignments (id, institution_id, class_id, teacher_user_id, subject, is_active)
           VALUES
