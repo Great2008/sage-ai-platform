@@ -6,7 +6,7 @@ from app.models.tutor import TutorConversation, TutorMessage
 from app.models.assessment import AssessmentAttempt, AssessmentReviewEvent
 from app.models.study_session import StudySession
 from app.models.lesson import Lesson, LessonVersion, LessonReviewEvent, LessonProgress, LessonAccessGrant
-from app.models.institution_academics import AcademicSession, InstitutionClass, StudentEnrolment, StudentEnrolmentEvent, TeachingAssignment, InstitutionAdminProvisioningEvent, ClassLessonAssignment
+from app.models.institution_academics import AcademicSession, InstitutionClass, StudentEnrolment, StudentEnrolmentEvent, TeachingAssignment, InstitutionAdminProvisioningEvent, ClassLessonAssignment, AcademicTimetable, TimetableSlot
 
 __all__ = [
     "Institution", "User", "UserNotification", "StudentProfile", "LearningProgress",
@@ -14,5 +14,5 @@ __all__ = [
     "AssessmentReviewEvent", "StudySession", "Lesson", "LessonVersion",
     "LessonReviewEvent", "LessonProgress", "LessonAccessGrant",
     "AcademicSession", "InstitutionClass", "StudentEnrolment",
-    "StudentEnrolmentEvent", "TeachingAssignment", "InstitutionAdminProvisioningEvent", "ClassLessonAssignment",
+    "StudentEnrolmentEvent", "TeachingAssignment", "InstitutionAdminProvisioningEvent", "ClassLessonAssignment", "AcademicTimetable", "TimetableSlot",
 ]
