@@ -696,7 +696,7 @@ jobs:
             END IF;
             IF (SELECT count(*) FROM institution_classes) <> 1
                OR (SELECT count(*) FROM student_enrolments) <> 1
-               OR (SELECT count(*) FROM teaching_assignments) <> 1 THEN
+               OR (SELECT count(*) FROM teaching_assignments) <> 2 THEN
               RAISE EXCEPTION 'FAIL: institution admin academic records are not scoped';
             END IF;
           END
@@ -725,8 +725,12 @@ jobs:
           DO $body$
           BEGIN
             IF (SELECT count(*) FROM class_lesson_assignments
-                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8') <> 1 THEN
-              RAISE EXCEPTION 'FAIL: assigned teacher cannot read class lesson';
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8') <> 1
+               OR (SELECT count(*) FROM lessons
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6') <> 1
+               OR (SELECT count(*) FROM lesson_versions
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7') <> 1 THEN
+              RAISE EXCEPTION 'FAIL: assigned teacher cannot read the published class lesson';
             END IF;
             IF (SELECT count(*) FROM lesson_progress
                 WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1') <> 1 THEN
@@ -750,6 +754,10 @@ jobs:
           BEGIN
             IF (SELECT count(*) FROM class_lesson_assignments
                 WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8') <> 0
+               OR (SELECT count(*) FROM lessons
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6') <> 0
+               OR (SELECT count(*) FROM lesson_versions
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7') <> 0
                OR (SELECT count(*) FROM lesson_progress
                 WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1') <> 0 THEN
               RAISE EXCEPTION 'FAIL: teacher can see progress for a subject they do not teach';
@@ -774,6 +782,10 @@ jobs:
           BEGIN
             IF (SELECT count(*) FROM class_lesson_assignments
                 WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8') <> 1
+               OR (SELECT count(*) FROM lessons
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6') <> 1
+               OR (SELECT count(*) FROM lesson_versions
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7') <> 1
                OR (SELECT count(*) FROM lesson_progress
                 WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1') <> 1
                OR (SELECT count(*) FROM user_notifications
@@ -804,6 +816,10 @@ jobs:
           BEGIN
             IF (SELECT count(*) FROM class_lesson_assignments
                 WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8') <> 0
+               OR (SELECT count(*) FROM lessons
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6') <> 0
+               OR (SELECT count(*) FROM lesson_versions
+                WHERE id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7') <> 0
                OR (SELECT count(*) FROM lesson_progress
                 WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1') <> 0
                OR (SELECT count(*) FROM user_notifications
