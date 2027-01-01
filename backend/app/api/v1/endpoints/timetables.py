@@ -152,11 +152,13 @@ def create_timetable(request: TimetableCreate, db: Session = Depends(get_authent
     )
     db.add(item)
     try:
+        # Refresh while the transaction-local RLS identity is still active.
+        db.flush()
+        db.refresh(item)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, "A timetable already exists for this class and academic session.") from exc
-    db.refresh(item)
     return {"timetable": _timetable_json(item, 0)}
 
 
@@ -231,6 +233,9 @@ def add_timetable_slot(
     )
     db.add(slot)
     try:
+        # Refresh before commit so the transaction-local RLS identity is present.
+        db.flush()
+        db.refresh(slot)
         db.commit()
     except (IntegrityError, DBAPIError) as exc:
         db.rollback()
@@ -240,7 +245,6 @@ def add_timetable_slot(
         if code == "22023":
             raise HTTPException(422, "The selected teaching assignment is not valid for this timetable.") from exc
         raise
-    db.refresh(slot)
     return {"slot": {
         "id": str(slot.id), "day_of_week": slot.day_of_week,
         "starts_at": slot.starts_at.strftime("%H:%M"),

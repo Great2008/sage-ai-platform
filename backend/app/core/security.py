@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientError, PyJWTError
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -66,6 +66,26 @@ def get_current_claims(
     return verify_supabase_token(credentials.credentials)
 
 
+
+@event.listens_for(Session, "after_begin")
+def _bind_sage_auth_context(session: Session, transaction, connection) -> None:
+    """Rebind the verified identity to every root transaction for RLS.
+
+    The setting is transaction-local so it cannot leak through pooled
+    connections. Reapplying it after commits keeps later ORM refreshes and
+    queries in the same authenticated Session correctly scoped.
+    """
+    if transaction.parent is not None:
+        return
+    auth_user_id = session.info.get("sage_auth_user_id")
+    if auth_user_id is None:
+        return
+    connection.execute(
+        text("SELECT set_config('sage.auth_user_id', :auth_user_id, true)"),
+        {"auth_user_id": auth_user_id},
+    )
+
+
 def get_authenticated_db(
     claims: dict = Depends(get_current_claims),
     db: Session = Depends(get_db),
@@ -79,9 +99,6 @@ def get_authenticated_db(
             detail="The authenticated account identifier is invalid.",
         ) from exc
 
-    db.execute(
-        text("SELECT set_config('sage.auth_user_id', :auth_user_id, true)"),
-        {"auth_user_id": auth_user_id},
-    )
+    db.info["sage_auth_user_id"] = auth_user_id
     db.info["sage_claims"] = claims
     return db

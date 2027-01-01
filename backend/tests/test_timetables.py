@@ -1,10 +1,14 @@
 import unittest
 from datetime import time
+from types import SimpleNamespace
+from unittest.mock import MagicMock, call, patch
 from uuid import uuid4
 
 from pydantic import ValidationError
 
-from app.api.v1.endpoints.timetables import TimetableCreate, TimetableSlotCreate
+from app.api.v1.endpoints.timetables import (
+    TimetableCreate, TimetableSlotCreate, create_timetable,
+)
 
 
 class TimetableRequestValidationTests(unittest.TestCase):
@@ -61,6 +65,32 @@ class TimetableRequestValidationTests(unittest.TestCase):
                 starts_at=time(8, 0),
                 ends_at=time(8, 40),
             )
+
+    def test_create_timetable_refreshes_before_commit_for_rls(self):
+        institution_id = uuid4()
+        actor = SimpleNamespace(institution_id=institution_id, id=uuid4())
+        session = SimpleNamespace(id=uuid4())
+        class_item = SimpleNamespace(id=uuid4())
+        db = MagicMock()
+        session_query = MagicMock()
+        class_query = MagicMock()
+        db.query.side_effect = [session_query, class_query]
+        session_query.filter.return_value.one_or_none.return_value = session
+        class_query.filter.return_value.one_or_none.return_value = class_item
+        request = TimetableCreate(
+            academic_session_id=session.id,
+            class_id=class_item.id,
+            title="JSS 1 Timetable",
+        )
+
+        with patch("app.api.v1.endpoints.timetables._actor", return_value=actor):
+            result = create_timetable(request, db)
+
+        timetable = db.add.call_args.args[0]
+        self.assertEqual(result["timetable"]["id"], str(timetable.id))
+        calls = db.mock_calls
+        self.assertLess(calls.index(call.flush()), calls.index(call.refresh(timetable)))
+        self.assertLess(calls.index(call.refresh(timetable)), calls.index(call.commit()))
 
 
 if __name__ == "__main__":
