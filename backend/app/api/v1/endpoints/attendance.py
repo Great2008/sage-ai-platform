@@ -416,7 +416,7 @@ def get_sms_wallet(db: Session = Depends(get_authenticated_db)):
         raise HTTPException(403, "Only school administrators can view the SMS wallet.")
     row = db.execute(text("""
       SELECT coalesce(w.balance_units,0) AS balance_units
-      FROM (SELECT :school::uuid AS institution_id) s
+      FROM (SELECT CAST(:school AS uuid) AS institution_id) s
       LEFT JOIN public.reads_school_sms_wallets w USING(institution_id)
     """), {"school": actor.institution_id}).mappings().one()
     ledger = db.execute(text("""
