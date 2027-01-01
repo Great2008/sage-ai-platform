@@ -259,8 +259,8 @@ footer { padding:22px 0 5px; color:#aaa6b4; font-size:9px; }
 }
 
 .sage-app-header {
-  position: sticky;
-  top: 0;
+  position: relative;
+  top: auto;
   z-index: 30;
   display: flex;
   align-items: center;
@@ -1713,7 +1713,7 @@ body { background: var(--sg-bg); color: var(--sg-ink); font-family: var(--font-m
 /* Layout */
 .sg-shell { min-height: 100vh; display: flex; }
 .sg-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.sg-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; padding: calc(12px + env(safe-area-inset-top)) 20px 12px; background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--sg-line); }
+.sg-top { position: relative; top: auto; z-index: 30; display: flex; align-items: center; gap: 12px; padding: calc(12px + env(safe-area-inset-top)) 20px 12px; background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--sg-line); }
 .sg-top-title { flex: 1; margin: 0; font-size: 18px; font-weight: 800; }
 .sg-content { width: 100%; max-width: 1100px; margin: 0 auto; padding: 8px 20px calc(120px + env(safe-area-inset-bottom)); }
 .sg-page { max-width: 1050px; margin: 0 auto; padding: 12px 0 44px; }
@@ -1749,7 +1749,7 @@ body { background: var(--sg-bg); color: var(--sg-ink); font-family: var(--font-m
 .sg-tile-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; background: #efe9f7; color: var(--sg-purple); }
 .sg-tile b { font-size: 17px; }
 .sg-tile small { color: var(--sg-muted); font-size: 14px; }
-.sg-fab { position: fixed; right: 20px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 40; display: grid; place-items: center; width: 60px; height: 60px; border: 0; border-radius: 30px; background: var(--sg-purple); color: var(--sg-gold); box-shadow: 0 8px 20px rgba(75, 38, 125, 0.35); cursor: pointer; }
+.sg-fab { position: static; margin: 12px 20px 20px auto; z-index: 1; display: grid; place-items: center; width: 60px; height: 60px; border: 0; border-radius: 30px; background: var(--sg-purple); color: var(--sg-gold); box-shadow: 0 8px 20px rgba(75, 38, 125, 0.35); cursor: pointer; }
 .sg-sheet { position: fixed; inset: 0; z-index: 35; overflow-y: auto; padding: calc(24px + env(safe-area-inset-top)) 20px calc(110px + env(safe-area-inset-bottom)); background: rgba(47, 24, 80, 0.96); }
 .sg-sheet h2 { margin: 0 0 16px; color: #fff; font-size: 20px; }
 .sg-sheet .sg-tile { background: #fff; }
@@ -2102,16 +2102,15 @@ body {
 .sg-tile small { color:#778198; line-height:1.5; }
 
 /* Responsive behaviour: no floating controls over forms or page content. */
-.sg-content { padding-bottom:calc(112px + env(safe-area-inset-bottom)); }
+.sg-content { padding-bottom:24px; }
 @media (min-width:1024px) {
   .sg-content { padding-bottom:48px; }
 }
 @media (max-width:1023px) {
   .sg-fab {
-    right:16px;
-    bottom:calc(16px + env(safe-area-inset-bottom));
     width:54px;
     height:54px;
+    margin:12px 16px 18px auto;
   }
   .sg-sheet {
     padding:calc(18px + env(safe-area-inset-top)) 16px calc(90px + env(safe-area-inset-bottom));
@@ -2207,3 +2206,9 @@ table { max-width:100%; }
   .stats .stat { padding: 13px; }
   .stats .stat h2 { font-size: 22px; }
 }
+
+
+/* Keep page chrome in document flow: no headers or quick actions floating over content. */
+.sg-top, .sage-app-header { position: relative; top: auto; }
+.sg-fab { position: static; inset: auto; margin: 12px 16px 18px auto; }
+.sg-content { padding-bottom: 24px; }
