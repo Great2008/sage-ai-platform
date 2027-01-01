@@ -380,7 +380,7 @@ def institution_gradebook(
        AND at.institution_id=a.institution_id AND at.class_id=a.class_id
       WHERE a.institution_id=:school
         AND a.status IN ('published','closed')
-        AND (:class_id IS NULL OR c.id=:class_id)
+        AND (CAST(:class_id AS uuid) IS NULL OR c.id=CAST(:class_id AS uuid))
         AND (:subject='' OR lower(a.subject)=lower(:subject))
         AND (:is_admin OR EXISTS (
           SELECT 1 FROM public.teaching_assignments ta
