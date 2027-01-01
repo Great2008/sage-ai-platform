@@ -2154,3 +2154,56 @@ table { max-width:100%; }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
 }
+
+
+/* =========================================
+   SAGE DASHBOARD CARDS — KNOVA LAYOUT
+   Two cards per row, with distinct soft colour
+   treatments instead of a uniform white grid.
+========================================= */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.stats .stat {
+  min-width: 0;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid transparent;
+  box-shadow: 0 5px 18px rgba(29, 41, 64, .045);
+}
+.stats .stat:nth-child(4n + 1) {
+  background: #f0efff;
+  border-color: #e2e0ff;
+}
+.stats .stat:nth-child(4n + 2) {
+  background: #eaf8f5;
+  border-color: #d8f0ea;
+}
+.stats .stat:nth-child(4n + 3) {
+  background: #fff7e8;
+  border-color: #f8ebc9;
+}
+.stats .stat:nth-child(4n + 4) {
+  background: #edf4ff;
+  border-color: #dce9fb;
+}
+.stats .stat:nth-child(4n + 1) .stat-label svg,
+.stats .stat:nth-child(4n + 1) h2 { color: #5147c8; }
+.stats .stat:nth-child(4n + 2) .stat-label svg,
+.stats .stat:nth-child(4n + 2) h2 { color: #0f8f83; }
+.stats .stat:nth-child(4n + 3) .stat-label svg,
+.stats .stat:nth-child(4n + 3) h2 { color: #a87516; }
+.stats .stat:nth-child(4n + 4) .stat-label svg,
+.stats .stat:nth-child(4n + 4) h2 { color: #3975b9; }
+.stats .stat .track { background: rgba(255,255,255,.72); }
+.stats .stat:nth-child(4n + 1) .track div { background: #5147c8; }
+.stats .stat:nth-child(4n + 2) .track div { background: #0f8f83; }
+.stats .stat:nth-child(4n + 3) .track div { background: #d49a2d; }
+.stats .stat:nth-child(4n + 4) .track div { background: #3975b9; }
+@media (max-width: 420px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stats .stat { padding: 13px; }
+  .stats .stat h2 { font-size: 22px; }
+}
