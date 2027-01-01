@@ -2,6 +2,7 @@ import unittest
 from pydantic import ValidationError
 
 from app.api.v1.endpoints.institution_report_cards import (
+    ReportCardConfiguration,
     GradeBand, GenerateReportCards, ReportCardConfiguration, SaveReportCardTemplate,
     ReportCardDraftUpdate, WithholdReportCard, _grade_for,
 )
@@ -96,6 +97,21 @@ class ReportCardConfigurationTests(unittest.TestCase):
             {"minimum_score": 90, "grade": "A", "remark": "Excellent"},
         ])
         self.assertEqual([item.minimum_score for item in config.grading_scale], [90,70,0])
+
+
+
+class ReportCardConfigurationTests(unittest.TestCase):
+    def test_empty_optional_logo_url_is_normalised_to_none(self):
+        self.assertIsNone(ReportCardConfiguration(logo_url="").logo_url)
+        self.assertIsNone(ReportCardConfiguration(logo_url="   ").logo_url)
+
+    def test_non_empty_logo_url_must_be_http_or_https(self):
+        with self.assertRaises(ValidationError):
+            ReportCardConfiguration(logo_url="javascript:alert(1)")
+        self.assertEqual(
+            ReportCardConfiguration(logo_url="https://example.org/logo.png").logo_url,
+            "https://example.org/logo.png",
+        )
 
 
 if __name__ == "__main__":
