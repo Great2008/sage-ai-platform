@@ -2,7 +2,6 @@ import unittest
 from pydantic import ValidationError
 
 from app.api.v1.endpoints.institution_report_cards import (
-    ReportCardConfiguration,
     GradeBand, GenerateReportCards, ReportCardConfiguration, SaveReportCardTemplate,
     ReportCardDraftUpdate, WithholdReportCard, _grade_for,
 )
