@@ -340,6 +340,14 @@ def _ensure_sage_student_profile(db: Session, auth_user_id: UUID, email: str, fu
         raise HTTPException(409, "More than one SAGE profile matches this email and needs account review")
     if email_owners and email_owners[0].auth_user_id != auth_user_id:
         raise HTTPException(409, "A SAGE profile already owns this email and needs account review")
+    # This endpoint is protected by the KNOVA HMAC action signature and a
+    # fresh Supabase Auth Admin lookup above. Bind that verified identity to
+    # the transaction so the narrow sage_users_insert_self_student RLS policy
+    # can authorise only this matching, institution-free student profile.
+    db.execute(
+        text("SELECT set_config('sage.auth_user_id', :auth_user_id, true)"),
+        {"auth_user_id": str(auth_user_id)},
+    )
     db.add(User(
         auth_user_id=auth_user_id,
         institution_id=None,
