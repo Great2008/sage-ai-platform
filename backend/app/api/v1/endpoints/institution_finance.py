@@ -207,7 +207,7 @@ def list_invoices(
       LEFT JOIN public.institution_fee_payments p
         ON p.invoice_id=i.id AND p.institution_id=i.institution_id
       WHERE i.institution_id=:school
-        AND (:status IS NULL OR i.status=:status)
+        AND (CAST(:status AS text) IS NULL OR i.status=CAST(:status AS text))
       GROUP BY i.id
       ORDER BY i.issued_at DESC LIMIT 1000
     """), {"school": actor.institution_id, "status": status_filter}).mappings().all()
