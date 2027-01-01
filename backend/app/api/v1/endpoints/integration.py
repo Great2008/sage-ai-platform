@@ -331,6 +331,14 @@ async def _verify_central_sage_user(auth_user_id: UUID, email: str) -> None:
         raise HTTPException(503, "Could not verify the central SAGE account. Please try again")
 
 
+def _bind_verified_knova_identity(db: Session, auth_user_id: UUID) -> None:
+    """Set transaction-local identity after HMAC and Supabase Auth verification."""
+    db.execute(
+        text("SELECT set_config('sage.auth_user_id', :auth_user_id, true)"),
+        {"auth_user_id": str(auth_user_id)},
+    )
+
+
 def _ensure_sage_student_profile(db: Session, auth_user_id: UUID, email: str, full_name: str) -> None:
     existing = db.query(User).filter(User.auth_user_id == auth_user_id).one_or_none()
     if existing:
@@ -340,6 +348,8 @@ def _ensure_sage_student_profile(db: Session, auth_user_id: UUID, email: str, fu
         raise HTTPException(409, "More than one SAGE profile matches this email and needs account review")
     if email_owners and email_owners[0].auth_user_id != auth_user_id:
         raise HTTPException(409, "A SAGE profile already owns this email and needs account review")
+    # HMAC and central Auth verification have completed before this call.
+    _bind_verified_knova_identity(db, auth_user_id)
     db.add(User(
         auth_user_id=auth_user_id,
         institution_id=None,

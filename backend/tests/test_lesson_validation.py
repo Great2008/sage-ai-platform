@@ -8,6 +8,7 @@ from app.api.v1.endpoints.lessons import (
     LessonContentRequest,
     SaveLessonProgressRequest,
     _serialize_lesson,
+    _normalise_generated_sections,
 )
 
 
@@ -34,6 +35,21 @@ class LessonRequestValidationTests(unittest.TestCase):
                 ]
             },
         }
+
+    def test_ai_sections_accept_common_content_aliases(self):
+        sections = _normalise_generated_sections([{
+            "heading": "Worked example",
+            "section_type": "example",
+            "content": "Expand 2(x + 3) to get 2x + 6.",
+        }])
+        self.assertEqual(sections[0]["key"], "worked-example")
+        self.assertEqual(sections[0]["type"], "example")
+        self.assertEqual(sections[0]["title"], "Worked example")
+        self.assertEqual(sections[0]["body"], "Expand 2(x + 3) to get 2x + 6.")
+
+    def test_ai_sections_reject_missing_readable_content(self):
+        with self.assertRaises(ValueError):
+            _normalise_generated_sections([{"title": "Empty section"}])
 
     def test_manual_lesson_request_accepts_structured_sections(self):
         request = LessonContentRequest(**self.valid_content())

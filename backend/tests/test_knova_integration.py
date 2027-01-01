@@ -1,9 +1,11 @@
 import time
 import unittest
+from unittest.mock import Mock
+from uuid import UUID
 
 from pydantic import ValidationError
 
-from app.api.v1.endpoints.integration import (ClassesRequest, GuardianReportCardsPayload, KnovaIdentityPayload, KnovaMigrationPayload, LinkRequest, signature_for, signature_is_valid)
+from app.api.v1.endpoints.integration import (ClassesRequest, GuardianReportCardsPayload, KnovaIdentityPayload, KnovaMigrationPayload, LinkRequest, _bind_verified_knova_identity, signature_for, signature_is_valid)
 
 SECRET = "x" * 40
 BODY = b'{"link_ref":"7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11"}'
@@ -44,6 +46,15 @@ class KnovaIntegrationSignatureTests(unittest.TestCase):
 
 
 class SharedIdentityRequestTests(unittest.TestCase):
+    def test_verified_knova_identity_is_bound_transaction_locally_for_rls(self):
+        db = Mock()
+        auth_id = UUID("7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11")
+        _bind_verified_knova_identity(db, auth_id)
+        db.execute.assert_called_once()
+        args, kwargs = db.execute.call_args
+        self.assertEqual(kwargs, {})
+        self.assertEqual(args[1], {"auth_user_id": str(auth_id)})
+
     def test_knova_provision_payload_requires_identity_and_email(self):
         data = KnovaIdentityPayload(
             central_user_id="7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11",

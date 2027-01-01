@@ -64,7 +64,12 @@ class ReportCardConfiguration(BaseModel):
     @field_validator("logo_url")
     @classmethod
     def validate_logo_url(cls, value: str | None) -> str | None:
-        if value is not None and not value.startswith(("https://", "http://")):
+        # The UI represents an unset optional logo as an empty input string.
+        # Store that as NULL; only non-empty values must be valid HTTP(S) URLs.
+        value = value.strip() if value is not None else None
+        if not value:
+            return None
+        if not value.startswith(("https://", "http://")):
             raise ValueError("Logo URL must use HTTP or HTTPS.")
         return value
 

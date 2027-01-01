@@ -154,6 +154,30 @@ class ReviewLessonRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
 
 
+
+def _normalise_generated_sections(sections: object) -> list[dict]:
+    """Normalise common Gemini section aliases without inventing lesson content."""
+    if not isinstance(sections, list) or not sections:
+        raise ValueError("Generated lesson sections are missing.")
+    normalised = []
+    for index, raw in enumerate(sections, start=1):
+        if not isinstance(raw, dict):
+            raise ValueError("Generated lesson section must be an object.")
+        section = dict(raw)
+        title = section.get("title") or section.get("heading") or f"Section {index}"
+        body = section.get("body") or section.get("content") or section.get("text") or section.get("markdown")
+        section_type = section.get("type") or section.get("section_type") or "content"
+        key = section.get("key") or section.get("id") or _slug(str(title))
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False)
+        if not isinstance(body, str) or not body.strip():
+            raise ValueError("Generated lesson section has no readable body.")
+        section.update({"key": str(key).strip(), "type": str(section_type).strip(),
+                        "title": str(title).strip(), "body": body.strip()})
+        normalised.append(section)
+    return normalised
+
+
 def _actor(db: Session, allowed_roles: tuple[str, ...]) -> User:
     auth_user_id = UUID(str(db.info["sage_claims"]["sub"]))
     user = db.query(User).filter(User.auth_user_id == auth_user_id).one_or_none()
@@ -251,7 +275,7 @@ def generate_lesson_draft(request: GenerateLessonDraftRequest, db: Session = Dep
             },
         )
         content = json.loads((response.text or "").strip())
-        sections = content.get("sections")
+        sections = _normalise_generated_sections(content.get("sections"))
         generated_objectives = content.get("learning_objectives")
         if not isinstance(content.get("summary"), str) or not content["summary"].strip():
             raise ValueError("The generated lesson summary is incomplete.")
