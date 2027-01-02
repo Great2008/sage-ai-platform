@@ -1,7 +1,7 @@
 """Generate idempotent in-app reminders for upcoming learner deadlines.
 
 Revision ID: d8f3a1c6e902
-Revises: c7e2a9f4b610
+Revises: a1e3c5d7f902
 """
 from typing import Sequence, Union
 
