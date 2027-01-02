@@ -1,7 +1,7 @@
 """Automatically issue and revoke student/staff READS ID cards.
 
 Revision ID: a1e3c5d7f902
-Revises: f9d2b6a4c8e1
+Revises: f4c6d8e0a213
 """
 from typing import Sequence, Union
 from alembic import op
