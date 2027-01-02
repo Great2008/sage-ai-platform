@@ -29,6 +29,22 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
+      - name: Validate Alembic migration graph
+        run: |
+          python - <<'PY'
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
+
+          scripts = ScriptDirectory.from_config(Config("alembic.ini"))
+          heads = scripts.get_heads()
+          assert len(heads) == 1, f"Expected one Alembic head, found: {heads}"
+          scripts.get_revision("d8f3a1c6e902")
+          ancestry = list(scripts.iterate_revisions(heads[0], "d8f3a1c6e902"))
+          assert any(revision.revision == "d8f3a1c6e902" for revision in ancestry), (
+              "Live production revision d8f3a1c6e902 is not an ancestor of the migration head"
+          )
+          print(f"Single migration head {heads[0]}; live revision is on its ancestry.")
+          PY
       - name: Compile backend modules
         run: python -m compileall -q backend/app backend/main.py alembic
       - name: Run backend unit tests
