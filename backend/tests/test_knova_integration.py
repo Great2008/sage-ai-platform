@@ -3,9 +3,12 @@ import unittest
 from unittest.mock import Mock
 from uuid import UUID
 
+from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
 
-from app.api.v1.endpoints.integration import (ClassesRequest, GuardianReportCardsPayload, KnovaIdentityPayload, KnovaMigrationPayload, LinkRequest, _bind_verified_knova_identity, signature_for, signature_is_valid)
+from app.api.v1.endpoints.integration import (ClassesRequest, GuardianReportCardsPayload, KnovaIdentityPayload, KnovaMigrationPayload, LinkRequest, _bind_verified_knova_identity, _ensure_sage_student_profile, signature_for, signature_is_valid)
 
 SECRET = "x" * 40
 BODY = b'{"link_ref":"7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11"}'
@@ -54,6 +57,32 @@ class SharedIdentityRequestTests(unittest.TestCase):
         args, kwargs = db.execute.call_args
         self.assertEqual(kwargs, {})
         self.assertEqual(args[1], {"auth_user_id": str(auth_id)})
+
+    def test_knova_student_provisioning_uses_atomic_auth_identity_conflict_handling(self):
+        db = Mock()
+        db.query.return_value.filter.return_value.one_or_none.return_value = None
+        db.query.return_value.filter.return_value.limit.return_value.all.return_value = []
+        auth_id = UUID("7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11")
+
+        _ensure_sage_student_profile(db, auth_id, "student@example.com", "Ada Obi")
+
+        statement = db.execute.call_args_list[-1].args[0]
+        compiled = str(statement.compile(dialect=postgresql.dialect()))
+        self.assertIn("ON CONFLICT (auth_user_id) DO NOTHING", compiled)
+        db.commit.assert_called_once()
+
+    def test_knova_student_provisioning_reports_concurrent_email_conflict(self):
+        db = Mock()
+        db.query.return_value.filter.return_value.one_or_none.side_effect = [None, None]
+        db.query.return_value.filter.return_value.limit.return_value.all.side_effect = [[], [Mock()]]
+        db.commit.side_effect = IntegrityError("insert", {}, Exception("duplicate email"))
+        auth_id = UUID("7f9c2c1e-9d1c-4f5a-8a54-0c1d0a2e4b11")
+
+        with self.assertRaises(HTTPException) as raised:
+            _ensure_sage_student_profile(db, auth_id, "student@example.com", "Ada Obi")
+
+        self.assertEqual(raised.exception.status_code, 409)
+        db.rollback.assert_called_once()
 
     def test_knova_provision_payload_requires_identity_and_email(self):
         data = KnovaIdentityPayload(

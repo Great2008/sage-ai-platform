@@ -15,7 +15,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -349,16 +350,33 @@ def _ensure_sage_student_profile(db: Session, auth_user_id: UUID, email: str, fu
     if email_owners and email_owners[0].auth_user_id != auth_user_id:
         raise HTTPException(409, "A SAGE profile already owns this email and needs account review")
     # HMAC and central Auth verification have completed before this call.
+    # The unique auth_user_id conflict is handled atomically so simultaneous
+    # KNOVA retries cannot race between the lookup above and the insert.
     _bind_verified_knova_identity(db, auth_user_id)
-    db.add(User(
+    statement = pg_insert(User).values(
         auth_user_id=auth_user_id,
         institution_id=None,
         full_name=full_name.strip() or "KNOVA Learner",
         email=email,
         role="student",
         is_active=True,
-    ))
-    db.commit()
+    ).on_conflict_do_nothing(index_elements=[User.auth_user_id])
+    try:
+        db.execute(statement)
+        db.commit()
+    except IntegrityError as exc:
+        # A concurrent request may have claimed the email for another
+        # central identity. Re-check after rollback and return a clear
+        # conflict rather than leaking a database exception.
+        db.rollback()
+        _bind_verified_knova_identity(db, auth_user_id)
+        existing = db.query(User).filter(User.auth_user_id == auth_user_id).one_or_none()
+        if existing:
+            return
+        email_owners = db.query(User).filter(User.email.ilike(email)).limit(2).all()
+        if email_owners:
+            raise HTTPException(409, "A SAGE profile already owns this email and needs account review") from exc
+        raise HTTPException(409, "The SAGE learner profile could not be provisioned; retry the request") from exc
 
 
 @router.post("/knova-user-provision")
