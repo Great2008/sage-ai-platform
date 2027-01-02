@@ -39,7 +39,7 @@ jobs:
           heads = scripts.get_heads()
           assert len(heads) == 1, f"Expected one Alembic head, found: {heads}"
           scripts.get_revision("d8f3a1c6e902")
-          ancestry = list(scripts.iterate_revisions(heads[0], "d8f3a1c6e902"))
+          ancestry = list(scripts.iterate_revisions(heads[0], None))
           assert any(revision.revision == "d8f3a1c6e902" for revision in ancestry), (
               "Live production revision d8f3a1c6e902 is not an ancestor of the migration head"
           )
